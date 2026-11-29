@@ -12,8 +12,9 @@ Repo: [zhk0567/Minecraft-PackLore](https://github.com/zhk0567/Minecraft-PackLore
 - **Phase 1**: Item/block lang names from jars + config text search  
 - **Phase 2**: Recipe & tag summaries from datapacks inside jars  
 - **Phase 3**: Crash-report / log helper + on-demand single-mod inspector  
-- **Desktop UI**: illustrated home, quest atlas, item cards with **live pixel icons** from your local jars, Markdown-ish answers, Enter-to-search  
-- **Heybox mini-program**: retrieval-only rich wiki browser with category art / prose layout (no AI chat; production CSP blocks page network)
+- **Local-data Wiki**: item / mob / structure entry pages with recipes, loot links, durability where known, and pack lore notes (no scraped official wiki text)  
+- **Desktop**: Ask (AI) + Wiki + crash/settings; ask can bind the open entry as context; live pixel icons from local jars  
+- **Heybox**: same wiki model offline (icons inlined); back + breadcrumbs; no AI
 
 ## Quick start (desktop)
 
