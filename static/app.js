@@ -340,8 +340,9 @@ async function loadBrowsePage(append) {
       more.textContent = "加载中…";
     }
   }
+  const kind = wikiBrowse.kind || wikiKind;
   const data = await fetchJSON(
-    `/api/wiki/browse?kind=${encodeURIComponent(wikiKind)}&limit=${BROWSE_PAGE}&offset=${offset}`
+    `/api/wiki/browse?kind=${encodeURIComponent(kind)}&limit=${BROWSE_PAGE}&offset=${offset}`
   );
   const entries = data.entries || [];
   wikiBrowse.offset = offset + entries.length;
@@ -373,7 +374,7 @@ async function runWikiSearch() {
   el.hidden = false;
   el.innerHTML = `<p class="muted">检索中…</p>`;
   if (!q) {
-    wikiBrowse = { offset: 0, hasMore: false, total: 0 };
+    wikiBrowse = { offset: 0, hasMore: false, total: 0, kind: wikiKind };
     await loadBrowsePage(false);
     return;
   }
@@ -406,8 +407,12 @@ document.querySelectorAll(".tab, .mw-top-link, .mw-logo").forEach((btn) => {
     }
   });
 });
+function setSideActive(el) {
+  document.querySelectorAll(".mw-side-link").forEach((x) => x.classList.toggle("active", x === el));
+}
 document.querySelectorAll(".mw-side-link").forEach((b) => {
   b.addEventListener("click", () => {
+    setSideActive(b);
     if (b.dataset.tab) {
       switchTab(b.dataset.tab);
       if (b.dataset.more) {
@@ -422,7 +427,7 @@ document.querySelectorAll(".mw-side-link").forEach((b) => {
     if (b.dataset.kind) {
       switchTab("wiki");
       wikiKind = b.dataset.kind;
-      document.getElementById("wiki-q").value = "";
+      document.getElementById("wiki-q").value = b.dataset.q || "";
       runWikiSearch().catch(console.error);
     }
   });

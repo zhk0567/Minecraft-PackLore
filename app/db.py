@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS wiki_entries (
   title TEXT NOT NULL,
   data_json TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS wiki_entries_kind_title ON wiki_entries(kind, title);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS wiki_fts USING fts5(
   entry_id UNINDEXED,
@@ -93,6 +94,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("CREATE INDEX IF NOT EXISTS wiki_entries_kind_title ON wiki_entries(kind, title);")
     return conn
 
 

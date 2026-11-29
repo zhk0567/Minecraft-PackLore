@@ -323,6 +323,7 @@ def api_wiki_browse(
 ):
     conn = _conn()
     try:
+        kind = (kind or "item").strip() or "item"
         return wiki_browse(conn, kind, limit=limit, offset=offset)
     finally:
         conn.close()
