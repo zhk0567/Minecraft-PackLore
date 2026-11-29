@@ -204,6 +204,116 @@ body.route-home .mw-catgrid { flex: 1; min-height: 0; align-content: start; }
 .reader-title { margin: 0 0 0.45rem; font-size: 1.2rem; border-bottom: 1px solid var(--line); padding-bottom: 0.2rem; }
 .recipe-card { border: 1px solid var(--line); padding: 0.5rem; margin-bottom: 0.4rem; background: #fafafa; font-size: 0.86rem; }
 .entry-link { color: var(--link); }
+
+/* Minecraft Wiki-style crafting tables */
+.mc-recipe {
+  margin: 0 0 0.45rem;
+  border: 1px solid #aeb5bd;
+  background: #f8f9fa;
+  overflow: hidden;
+}
+.mc-recipe-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.mc-recipe-table th {
+  background: #eaecf0;
+  border-bottom: 1px solid #aeb5bd;
+  padding: 0.3rem 0.45rem;
+  text-align: left;
+  font-weight: 650;
+}
+.mc-recipe-table th:last-child {
+  text-align: center;
+  color: var(--link);
+}
+.mc-recipe-table td {
+  padding: 0.45rem;
+  vertical-align: middle;
+  border-top: 1px solid #d9dde3;
+}
+.mc-mats { line-height: 1.5; }
+.mc-mat-tag { color: #6b7280; font-size: 0.78rem; }
+.mc-mat-sep { color: var(--muted); }
+.mc-viz { text-align: center; }
+.mc-craft {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  background: #c6c6c6;
+  border: 2px solid #373737;
+  box-shadow: inset 2px 2px 0 #ffffff88, inset -2px -2px 0 #00000033;
+}
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 32px);
+  grid-template-rows: repeat(3, 32px);
+  gap: 2px;
+  background: #8b8b8b;
+  padding: 2px;
+  border: 2px solid #373737;
+}
+.mc-slot {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #8b8b8b;
+  box-shadow: inset 2px 2px 0 #373737, inset -1px -1px 0 #ffffff55;
+  display: grid;
+  place-items: center;
+  position: relative;
+  text-decoration: none;
+  color: inherit;
+}
+.mc-slot .pix,
+.mc-slot .item-glyph {
+  width: 28px;
+  height: 28px;
+}
+.mc-slot-tag .mc-tag-chip {
+  display: block;
+  max-width: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.5rem;
+  line-height: 1.1;
+  color: #fff8dc;
+  background: #5a4632;
+  padding: 0.08rem;
+}
+.mc-count {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+  line-height: 1;
+}
+.mc-arrow {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #555;
+  line-height: 1;
+  user-select: none;
+}
+.mc-result .mc-slot {
+  width: 36px;
+  height: 36px;
+}
+.mc-furnace {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: center;
+}
+.mc-fuel { font-size: 0.75rem; opacity: 0.85; }
+.mc-simple-ins { display: flex; gap: 0.2rem; align-items: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .chip { color: var(--link); font-size: 0.8rem; text-decoration: underline; }
 .entry-layout { display: grid; gap: 0.75rem; }
