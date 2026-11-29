@@ -12,18 +12,18 @@ function dataRoot() {
   return d;
 }
 
-const CAT_EMOJI = {
-  "机制必看": "⚙️",
-  "整合包Wiki": "📖",
-  "旅途探索": "🗺️",
-  "商店交易": "🏪",
-  "载具运输": "🚚",
-  "饮食酿造": "🍲",
-  "建筑装饰": "🏡",
-  "装备职业": "⚔️",
-  "BOSS": "🐉",
-  "维度": "🌌",
-  "成就": "🏆",
+const CAT_MARK = {
+  "机制必看": "机",
+  "整合包Wiki": "W",
+  "旅途探索": "途",
+  "商店交易": "店",
+  "载具运输": "载",
+  "饮食酿造": "食",
+  "建筑装饰": "建",
+  "装备职业": "装",
+  "BOSS": "B",
+  "维度": "维",
+  "成就": "就",
 };
 
 async function ensureCatalog() {
@@ -78,23 +78,30 @@ function proseHtml(text) {
 function matchHomeCategory(groupTitle, cat) {
   return (cat.match || []).some((k) => groupTitle.includes(k));
 }
-function groupEmoji(title) {
-  for (const [k, e] of Object.entries(CAT_EMOJI)) {
-    if (title.includes(k.replace("必看", "")) || title.includes(k)) return e;
+function groupMark(title) {
+  for (const [k, m] of Object.entries(CAT_MARK)) {
+    if (title.includes(k.replace("必看", "")) || title.includes(k)) return m;
   }
-  if (title.includes("机制") || title.includes("快捷键")) return "⚙️";
-  if (title.includes("Wiki")) return "📖";
-  if (title.includes("旅途")) return "🗺️";
-  if (title.includes("商店") || title.includes("以物易物")) return "🏪";
-  if (title.includes("载具")) return "🚚";
-  if (title.includes("饮食") || title.includes("酿造")) return "🍲";
-  if (title.includes("建筑") || title.includes("装饰")) return "🏡";
-  if (title.includes("装备") || title.includes("职业")) return "⚔️";
-  if (title.includes("BOSS")) return "🐉";
-  if (title.includes("维度")) return "🌌";
-  if (title.includes("成就")) return "🏆";
-  if (title.includes("鸣谢")) return "🙏";
-  return "📌";
+  if (title.includes("机制") || title.includes("快捷键")) return "机";
+  if (title.includes("Wiki")) return "W";
+  if (title.includes("旅途")) return "途";
+  if (title.includes("商店") || title.includes("以物易物")) return "店";
+  if (title.includes("载具")) return "载";
+  if (title.includes("饮食") || title.includes("酿造")) return "食";
+  if (title.includes("建筑") || title.includes("装饰")) return "建";
+  if (title.includes("装备") || title.includes("职业")) return "装";
+  if (title.includes("BOSS")) return "B";
+  if (title.includes("维度")) return "维";
+  if (title.includes("成就")) return "就";
+  if (title.includes("鸣谢")) return "谢";
+  return (title || "?").trim().slice(0, 1) || "?";
+}
+
+function kindMark(kind) {
+  if (kind === "kubejs") return "KJ";
+  if (kind === "chapter") return "章";
+  if (kind === "quest") return "任";
+  return "条";
 }
 function itemGlyph(id, name) {
   const label = (name || id || "?").trim().slice(0, 1) || "?";
@@ -106,14 +113,9 @@ function renderHome(view, catalog) {
   const cats = catalog.home_categories || [];
   view.innerHTML = `
     <section class="hero">
-      <div class="hero-art">🧭</div>
       <h2>图文离线百科</h2>
       <p>任务 Wiki、机制必看、维度 / BOSS、商店与魔改说明。无 AI，全部来自整合包本地导出。</p>
-      <div class="stats-row">
-        <span class="pill">章节 ${catalog.chapter_count || 0}</span>
-        <span class="pill">任务 ${catalog.quest_count || 0}</span>
-        <span class="pill">离线可用</span>
-      </div>
+      <p class="meta-line">${catalog.chapter_count || 0} 章节 · ${catalog.quest_count || 0} 任务 · 离线可用</p>
     </section>
     <div class="search-box">
       <input id="q" placeholder="搜：机制 / 鞘翅 / 蜜蜂世界 / BOSS…" />
@@ -132,8 +134,8 @@ function renderHome(view, catalog) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tile";
-    const emoji = CAT_EMOJI[c.id] || groupEmoji(c.id);
-    btn.innerHTML = `<div class="emoji">${emoji}</div><strong>${escapeHtml(c.id)}</strong><span>点进浏览相关章节</span>`;
+    const mark = CAT_MARK[c.id] || groupMark(c.id);
+    btn.innerHTML = `<div class="mark">${escapeHtml(mark)}</div><strong>${escapeHtml(c.id)}</strong><span>浏览相关章节</span>`;
     btn.onclick = () => navigate(`#/category/${encodeURIComponent(c.id)}`);
     grid.appendChild(btn);
   }
@@ -143,7 +145,7 @@ function renderHome(view, catalog) {
     btn.type = "button";
     btn.className = "row";
     btn.innerHTML = `
-      <div class="badge">${groupEmoji(g.title)}</div>
+      <div class="badge">${escapeHtml(groupMark(g.title))}</div>
       <div>
         <div>${escapeHtml(g.title)}</div>
         <div class="meta">${(g.chapters || []).length} 个章节</div>
@@ -169,7 +171,6 @@ function renderCategory(view, catalog, catId) {
   );
   view.innerHTML = `
     <section class="hero">
-      <div class="hero-art">${CAT_EMOJI[catId] || "📚"}</div>
       <h2>${escapeHtml(catId)}</h2>
       <p>匹配分组 ${groups.length} 个</p>
     </section>
@@ -183,7 +184,7 @@ function renderCategory(view, catalog, catId) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    btn.innerHTML = `<div class="badge">${groupEmoji(g.title)}</div><div><div>${escapeHtml(g.title)}</div><div class="meta">${g.chapters.length} 章节</div></div>`;
+    btn.innerHTML = `<div class="badge">${escapeHtml(groupMark(g.title))}</div><div><div>${escapeHtml(g.title)}</div><div class="meta">${g.chapters.length} 章节</div></div>`;
     btn.onclick = () => navigate(`#/group/${encodeURIComponent(g.title)}`);
     list.appendChild(btn);
   }
@@ -194,7 +195,6 @@ async function renderGroup(view, catalog, groupTitle) {
   const g = (catalog.groups || []).find((x) => x.title === groupTitle);
   view.innerHTML = `
     <section class="hero">
-      <div class="hero-art">${groupEmoji(groupTitle)}</div>
       <h2>${escapeHtml(groupTitle)}</h2>
       <p>选择章节阅读详细说明</p>
     </section>
@@ -213,7 +213,7 @@ async function renderGroup(view, catalog, groupTitle) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    btn.innerHTML = `<div class="badge">📄</div><div><div>${escapeHtml(title)}</div><div class="meta">章节</div></div>`;
+    btn.innerHTML = `<div class="badge">章</div><div><div>${escapeHtml(title)}</div><div class="meta">章节</div></div>`;
     btn.onclick = () => navigate(`#/chapter/${cid}`);
     list.appendChild(btn);
   }
@@ -225,12 +225,11 @@ async function renderChapter(view, chapterId) {
   setTitle(ch.title || chapterId);
   const details = ch.quest_details || [];
   view.innerHTML = `
-    <section class="hero">
-      <div class="hero-art">📖</div>
-      <h2>${escapeHtml(ch.title || chapterId)}</h2>
-      <p>${escapeHtml(ch.group || "")} · ${details.length} 个任务条目</p>
-    </section>
-    <article class="detail" style="margin-bottom:.75rem"><div class="prose">${proseHtml(ch.text || "")}</div></article>
+    <article class="detail" style="margin-bottom:.75rem">
+      <h2 class="reader-title">${escapeHtml(ch.title || chapterId)}</h2>
+      <p class="reader-meta">${escapeHtml(ch.group || "")} · ${details.length} 个任务条目</p>
+      <div class="prose">${proseHtml(ch.text || "")}</div>
+    </article>
     <div class="list" id="list"></div>
   `;
   const list = $("#list");
@@ -247,7 +246,7 @@ async function renderChapter(view, chapterId) {
     wrap.innerHTML = `
       <div class="item-hero">
         ${itemGlyph((q.items || [])[0] || q.title, q.title)}
-        <strong style="color:var(--gold)">${escapeHtml(q.title)}</strong>
+        <strong style="color:var(--copper-deep)">${escapeHtml(q.title)}</strong>
       </div>
       <div class="chips">${itemChips || '<span class="muted">无物品关联</span>'}</div>
       <div class="prose">${proseHtml(q.text || "")}</div>
@@ -287,8 +286,8 @@ async function renderSearch(view, q) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    const badge = e.kind === "kubejs" ? "🧩" : e.kind === "chapter" ? "📂" : "🧾";
-    btn.innerHTML = `<div class="badge">${badge}</div><div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(e.kind)} · ${escapeHtml(e.group || "")} ${escapeHtml(e.chapter || "")}</div></div>`;
+    const badge = kindMark(e.kind);
+    btn.innerHTML = `<div class="badge">${escapeHtml(badge)}</div><div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(e.kind)} · ${escapeHtml(e.group || "")} ${escapeHtml(e.chapter || "")}</div></div>`;
     btn.onclick = () => {
       if (e.kind === "chapter" && e.id.startsWith("chapter:")) {
         navigate(`#/chapter/${e.id.slice(8)}`);
@@ -344,7 +343,7 @@ async function renderItem(view, itemId) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    btn.innerHTML = `<div class="badge">🔗</div><div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(e.group || "")} · ${escapeHtml(e.chapter || "")}</div></div>`;
+    btn.innerHTML = `<div class="badge">链</div><div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(e.group || "")} · ${escapeHtml(e.chapter || "")}</div></div>`;
     btn.onclick = () => openQuest(e);
     list.appendChild(btn);
   }
@@ -359,7 +358,7 @@ async function renderKube(view) {
     const art = document.createElement("article");
     art.className = "detail";
     art.style.marginBottom = ".55rem";
-    art.innerHTML = `<div class="item-hero">${itemGlyph("k", "K")}<strong style="color:var(--gold)">${escapeHtml(d.title)}</strong></div><div class="prose">${proseHtml(d.text)}</div>`;
+    art.innerHTML = `<div class="item-hero">${itemGlyph("k", "K")}<strong style="color:var(--copper-deep)">${escapeHtml(d.title)}</strong></div><div class="prose">${proseHtml(d.text)}</div>`;
     list.appendChild(art);
   }
 }
