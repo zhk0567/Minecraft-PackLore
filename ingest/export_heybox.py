@@ -51,36 +51,64 @@ def export(pack_root: Path, out_dir: Path) -> None:
         if src.exists():
             shutil.copy2(src, out_dir / name)
 
-    # icons for items that appear in search top / have lore / crafted
+    # icons for home categories + browse/search rich coverage
     icons: dict[str, str] = {}
-    priority = []
+    def add_icon(item_id: str | None) -> None:
+        if not item_id or ":" not in item_id or item_id in icons:
+            return
+        b64 = _try_icon_b64(pack_root, item_id)
+        if b64:
+            icons[item_id] = b64
+
+    # guaranteed category seeds
+    for seed in (
+        "minecraft:diamond",
+        "minecraft:oak_planks",
+        "minecraft:creeper_spawn_egg",
+        "minecraft:chest",
+        "minecraft:writable_book",
+        "minecraft:crafting_table",
+        "minecraft:furnace",
+        "minecraft:enchanting_table",
+    ):
+        add_icon(seed)
+
+    priority: list[tuple[int, str]] = []
     for e in bundle["items"]:
         score = 0
         if e.get("lore"):
-            score += 3
+            score += 4
         if e.get("crafted_by"):
-            score += 2
+            score += 3
         if e.get("used_in"):
-            score += 1
+            score += 2
+        if e.get("durability") is not None:
+            score += 2
         if e["id"].startswith("minecraft:"):
             score += 1
         priority.append((score, e["id"]))
     priority.sort(reverse=True)
-    for score, iid in priority[:900]:
-        if score <= 0 and len(icons) > 400:
+    for score, iid in priority[:4500]:
+        if score <= 0 and len(icons) > 1200:
             break
-        b64 = _try_icon_b64(pack_root, iid)
-        if b64:
-            icons[iid] = b64
-        if len(icons) >= 700:
+        add_icon(iid)
+        if len(icons) >= 2400:
             break
-    # also spawn eggs for mobs
+
+    # include icon refs from mobs/structures/lore pages
     for m in bundle["mobs"]:
-        egg = m.get("spawn_egg")
-        if egg and egg not in icons:
-            b64 = _try_icon_b64(pack_root, egg)
-            if b64:
-                icons[egg] = b64
+        add_icon(m.get("spawn_egg"))
+        for ref in m.get("image_refs") or []:
+            if isinstance(ref, dict) and ref.get("kind") == "item_icon":
+                add_icon(ref.get("id"))
+    for s in bundle["structures"]:
+        for ref in s.get("image_refs") or []:
+            if isinstance(ref, dict) and ref.get("kind") == "item_icon":
+                add_icon(ref.get("id"))
+    for l in bundle["lore"]:
+        for iid in l.get("items") or []:
+            if isinstance(iid, str):
+                add_icon(iid)
 
     (out_dir / "wiki_icons.json").write_text(
         json.dumps(icons, ensure_ascii=False), encoding="utf-8"

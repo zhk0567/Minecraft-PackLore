@@ -15,6 +15,17 @@ function dataRoot() {
 function $(sel) {
   return document.querySelector(sel);
 }
+function initNavLabels() {
+  const labels = {
+    "#btn-back": "返回",
+    "#btn-home": "首页",
+    "#btn-search": "搜索",
+  };
+  for (const [sel, text] of Object.entries(labels)) {
+    const el = $(sel);
+    if (el) el.textContent = text;
+  }
+}
 function setTitle(t) {
   $("#page-title").textContent = t;
 }
@@ -93,8 +104,62 @@ function crumb(parts) {
 function iconFor(id) {
   const icons = dataRoot().icons || {};
   if (icons[id]) return `<img class="pix" src="${icons[id]}" alt="" width="40" height="40" />`;
-  const letter = (id || "?").split(":").pop()?.[0] || "?";
-  return `<div class="item-glyph">${escapeHtml(letter.toUpperCase())}</div>`;
+  return `<div class="item-glyph" aria-hidden="true">◻</div>`;
+}
+
+function entryIconId(entry, fallbackId = "") {
+  if (!entry || typeof entry !== "object") return fallbackId;
+  if (entry.spawn_egg) return entry.spawn_egg;
+  const refs = Array.isArray(entry.image_refs) ? entry.image_refs : [];
+  for (const ref of refs) {
+    if (ref?.kind === "item_icon" && typeof ref.id === "string" && ref.id.includes(":")) {
+      return ref.id;
+    }
+  }
+  return fallbackId || entry.id || "";
+}
+
+function iconForEntry(entry, fallbackId = "") {
+  const id = entryIconId(entry, fallbackId);
+  return iconFor(id);
+}
+
+function firstIconIdForKind(kind, preferredIds = []) {
+  const entries = dataRoot().entries || {};
+  for (const pid of preferredIds) {
+    if ((dataRoot().icons || {})[pid]) return pid;
+  }
+  for (const e of Object.values(entries)) {
+    if (!e || e.kind !== kind) continue;
+    const iconId = entryIconId(e, e.id);
+    if ((dataRoot().icons || {})[iconId]) return iconId;
+  }
+  return preferredIds[0] || "";
+}
+
+function mountGlobalSearch(view, preset = "") {
+  if (!view || view.querySelector(".global-search")) return;
+  const box = document.createElement("section");
+  box.className = "global-search";
+  box.innerHTML = `
+    <input id="global-q" placeholder="全站搜索" value="${escapeAttr(preset)}" />
+    <button type="button" id="global-go">搜索</button>
+  `;
+  view.prepend(box);
+  const input = box.querySelector("#global-q");
+  const go = box.querySelector("#global-go");
+  const trigger = () => {
+    const q = (input?.value || "").trim();
+    if (!q) return;
+    pushHistory(location.hash);
+    navigate(`#/search?q=${encodeURIComponent(q)}`);
+  };
+  if (go) go.onclick = trigger;
+  if (input) {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") trigger();
+    });
+  }
 }
 
 function linkEntry(id, title, kind) {
@@ -143,9 +208,9 @@ function renderHome(view) {
   const types = [
     { kind: "item", title: "物品", icon: "minecraft:diamond" },
     { kind: "item", title: "方块", icon: "minecraft:oak_planks", scope: "blocks" },
-    { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
-    { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
-    { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
+    { kind: "mob", title: "生物", icon: firstIconIdForKind("mob", ["minecraft:creeper_spawn_egg"]) },
+    { kind: "structure", title: "结构", icon: firstIconIdForKind("structure", ["minecraft:chest"]) },
+    { kind: "lore", title: "机制说明", icon: firstIconIdForKind("lore", ["minecraft:writable_book"]) },
     { kind: "lore", title: "合成", icon: "minecraft:crafting_table", q: "合成" },
     { kind: "lore", title: "烧炼", icon: "minecraft:furnace", q: "烧炼" },
     { kind: "lore", title: "附魔", icon: "minecraft:enchanting_table", q: "附魔" },
@@ -191,7 +256,8 @@ function renderGroupedBrowse(view, kind, groups, title) {
       const chips = shown
         .map((e) => {
           const name = displayTitle(e, kind);
-          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconFor(e.id)}<span>${escapeHtml(name)}</span></button>`;
+          const full = (dataRoot().entries || {})[e.id] || e;
+          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconForEntry(full, e.id)}<span>${escapeHtml(name)}</span></button>`;
         })
         .join("");
       const more =
@@ -218,7 +284,8 @@ function renderGroupedBrowse(view, kind, groups, title) {
       section.innerHTML = (g.entries || [])
         .map((e) => {
           const name = displayTitle(e, kind);
-          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconFor(e.id)}<span>${escapeHtml(name)}</span></button>`;
+          const full = (dataRoot().entries || {})[e.id] || e;
+          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconForEntry(full, e.id)}<span>${escapeHtml(name)}</span></button>`;
         })
         .join("");
       section.querySelectorAll(".mw-item-chip").forEach((chip) => {
@@ -257,7 +324,8 @@ function renderBrowse(view, kind, params = {}) {
     btn.type = "button";
     btn.className = "row";
     const title = displayTitle(e, kind);
-    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" ? iconFor(e.id) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
+    const entry = (dataRoot().entries || {})[e.id];
+    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" || kind === "structure" ? iconForEntry(entry, e.id) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
       <div><div>${escapeHtml(title)}</div><div class="meta">${escapeHtml(e.group || e.id)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
@@ -444,12 +512,29 @@ async function render() {
   try {
     dataRoot();
     const { parts, params } = parseRoute();
-    if (!parts.length) return renderHome(view);
+    if (!parts.length) {
+      renderHome(view);
+      mountGlobalSearch(view);
+      return;
+    }
     const [a, b, c] = parts;
-    if (a === "browse" && b) return renderBrowse(view, decodeURIComponent(b), params);
-    if (a === "search") return renderSearch(view, params.q || "");
-    if (a === "e" && b && c) return renderEntry(view, decodeURIComponent(b), decodeURIComponent(c));
-    return renderHome(view);
+    if (a === "browse" && b) {
+      renderBrowse(view, decodeURIComponent(b), params);
+      mountGlobalSearch(view);
+      return;
+    }
+    if (a === "search") {
+      renderSearch(view, params.q || "");
+      mountGlobalSearch(view, params.q || "");
+      return;
+    }
+    if (a === "e" && b && c) {
+      renderEntry(view, decodeURIComponent(b), decodeURIComponent(c));
+      mountGlobalSearch(view);
+      return;
+    }
+    renderHome(view);
+    mountGlobalSearch(view);
   } catch (err) {
     view.innerHTML = `<p class="error">${escapeHtml(err.message || String(err))}</p>
       <p class="muted">请运行：python ingest/export_heybox.py</p>`;
@@ -474,3 +559,4 @@ window.addEventListener("hashchange", () => {
 });
 
 render().catch(console.error);
+initNavLabels();

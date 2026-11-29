@@ -77,13 +77,13 @@ def _candidates(item_id: str) -> list[str]:
     path = path.replace(".", "/")
     base = path.split("/")[-1]
     return [
-        f"assets/{ns}/textures/item/{path}.png",
         f"assets/{ns}/textures/block/{path}.png",
-        f"assets/{ns}/textures/item/{base}.png",
         f"assets/{ns}/textures/block/{base}.png",
-        f"assets/{ns}/textures/block/{base}_side.png",
-        f"assets/{ns}/textures/block/{base}_top.png",
         f"assets/{ns}/textures/block/{base}_front.png",
+        f"assets/{ns}/textures/block/{base}_top.png",
+        f"assets/{ns}/textures/block/{base}_side.png",
+        f"assets/{ns}/textures/item/{path}.png",
+        f"assets/{ns}/textures/item/{base}.png",
         f"assets/{ns}/textures/items/{base}.png",
         f"assets/{ns}/textures/blocks/{base}.png",
     ]

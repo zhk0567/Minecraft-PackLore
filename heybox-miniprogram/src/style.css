@@ -6,23 +6,23 @@
   --muted: #54595d;
   --link: #3366cc;
   --line: #c8ccd1;
-  --bar: #36c;
+  --bar: #2f67d8;
   --font: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font); line-height: 1.5; }
-#app { min-height: 100vh; display: flex; flex-direction: column; max-width: 720px; margin: 0 auto; background: #fff; }
+#app { min-height: 100vh; display: flex; flex-direction: column; max-width: 720px; margin: 0 auto; background: #fff; box-shadow: 0 6px 20px #1f29370f; }
 .top {
   position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; gap: 0.35rem;
-  padding: 0.55rem 0.65rem;
-  background: linear-gradient(#5d9c3f 0 70%, #8b5a2b 70% 100%);
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  background: linear-gradient(180deg, #4f9f42 0%, #488b3a 70%, #7e5430 100%);
   color: #fff;
 }
-.top h1 { flex: 1; margin: 0; font-size: 0.92rem; text-align: center; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top h1 { flex: 1; margin: 0; font-size: 0.95rem; text-align: center; font-weight: 700; letter-spacing: 0.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ghost {
-  background: #ffffff33; border: 1px solid #ffffff55; color: #fff;
-  border-radius: 4px; padding: 0.28rem 0.5rem; font: inherit; font-size: 0.78rem;
+  background: #ffffff26; border: 1px solid #ffffff52; color: #fff;
+  border-radius: 7px; padding: 0.3rem 0.52rem; font: inherit; font-size: 0.78rem;
 }
 .crumb {
   display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center;
@@ -31,7 +31,7 @@ html, body { margin: 0; background: var(--paper); color: var(--ink); font-family
 }
 .crumb a { color: var(--link); text-decoration: none; }
 .crumb .sep { opacity: 0.5; margin: 0 0.15rem; }
-main { flex: 1; padding: 0.85rem; }
+main { flex: 1; padding: 0.95rem; }
 .foot { text-align: center; color: var(--muted); font-size: 0.72rem; padding: 0.7rem; border-top: 1px solid var(--line); }
 
 .hero { margin-bottom: 0.85rem; }
@@ -40,16 +40,37 @@ main { flex: 1; padding: 0.85rem; }
 .meta-line { margin-top: 0.45rem !important; font-size: 0.78rem !important; }
 .search-box { display: flex; gap: 0.4rem; margin-bottom: 0.85rem; }
 .search-box input {
-  flex: 1; border: 1px solid var(--line); padding: 0.55rem 0.7rem; font: inherit;
+  flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem; font: inherit;
 }
 .search-box button {
-  border: 0; background: var(--bar); color: #fff; font-weight: 650; padding: 0.5rem 0.8rem; font: inherit;
+  border: 0; border-radius: 8px; background: var(--bar); color: #fff; font-weight: 650; padding: 0.5rem 0.85rem; font: inherit;
+}
+.global-search {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 0.85rem;
+}
+.global-search input {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.68rem;
+  font: inherit;
+  background: #fff;
+}
+.global-search button {
+  border: 0;
+  border-radius: 8px;
+  background: #315fcb;
+  color: #fff;
+  padding: 0.5rem 0.8rem;
+  font: inherit;
 }
 .section-h { margin: 0.9rem 0 0.5rem; font-size: 1.05rem; border-bottom: 1px solid var(--line); padding-bottom: 0.15rem; }
 .mw-catgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; }
 .mw-cat {
   display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
-  border: 1px solid var(--line); background: #fff; padding: 0.55rem 0.2rem; font: inherit; color: var(--ink);
+  border: 1px solid #d7dbe2; border-radius: 8px; background: #fff; padding: 0.6rem 0.2rem; font: inherit; color: var(--ink);
 }
 .mw-cat .pix { width: 40px; height: 40px; image-rendering: pixelated; }
 .mw-cat span { font-size: 0.75rem; text-align: center; }
@@ -107,7 +128,7 @@ main { flex: 1; padding: 0.85rem; }
 .error { color: #d33; }
 code { background: #eaecf0; padding: 0.05rem 0.3rem; font-size: 0.84em; word-break: break-all; }
 .item-glyph {
-  width: 48px; height: 48px; display: grid; place-items: center; background: #eaecf0; font-weight: 700;
+  width: 40px; height: 40px; display: grid; place-items: center; background: #eef2f8; color: #75839a; border-radius: 6px; font-weight: 700;
 }
 @media (min-width: 640px) {
   .entry-layout { grid-template-columns: 1fr 220px; }
