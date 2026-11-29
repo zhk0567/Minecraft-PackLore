@@ -779,13 +779,14 @@ def _try_flat_from_model(item_id: str) -> tuple[bytes, str] | None:
     return None
 
 
-def _resolve_direct(item_id: str) -> tuple[bytes, str] | None:
+def _resolve_direct(item_id: str, *, allow_iso: bool = True) -> tuple[bytes, str] | None:
     idx = _jar_index()
     if not idx:
         return None
-    iso = _try_isometric(item_id)
-    if iso:
-        return iso
+    if allow_iso:
+        iso = _try_isometric(item_id)
+        if iso:
+            return iso
     for cand in _candidates(item_id):
         hit = idx.get(cand.lower())
         if not hit:
@@ -799,34 +800,33 @@ def _resolve_direct(item_id: str) -> tuple[bytes, str] | None:
     return None
 
 
-def _resolve_uncached(item_id: str) -> tuple[bytes, str] | None:
-    direct = _resolve_direct(item_id)
+def _resolve_uncached(item_id: str, *, allow_iso: bool = True) -> tuple[bytes, str] | None:
+    direct = _resolve_direct(item_id, allow_iso=allow_iso)
     if direct:
         return direct
     for fid in _fallback_item_ids(item_id):
-        hit = _resolve_direct(fid)
+        hit = _resolve_direct(fid, allow_iso=allow_iso)
         if hit:
             return hit
     return None
 
 
-def resolve_icon(item_id: str) -> tuple[bytes, str] | None:
+def resolve_icon(item_id: str, *, allow_iso: bool = True) -> tuple[bytes, str] | None:
     key = (item_id or "").strip()
     if not key:
         return None
+    cache_key = key if allow_iso else f"{key}#flat"
     with _bytes_lock:
-        cached = _bytes_cache.get(key)
-        if key in _bytes_cache:
-            _bytes_cache.move_to_end(key)
-            return cached
-    data = _resolve_uncached(key)
+        if cache_key in _bytes_cache:
+            _bytes_cache.move_to_end(cache_key)
+            return _bytes_cache[cache_key]
+    data = _resolve_uncached(key, allow_iso=allow_iso)
     with _bytes_lock:
-        if key in _bytes_cache:
-            _bytes_cache.move_to_end(key)
-            _bytes_cache[key] = data
-            return data
-        _bytes_cache[key] = data
-        _bytes_cache.move_to_end(key)
+        if cache_key in _bytes_cache:
+            _bytes_cache.move_to_end(cache_key)
+            return _bytes_cache[cache_key]
+        _bytes_cache[cache_key] = data
+        _bytes_cache.move_to_end(cache_key)
         while len(_bytes_cache) > _BYTES_CACHE_MAX:
             _bytes_cache.popitem(last=False)
     return data

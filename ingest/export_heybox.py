@@ -31,7 +31,8 @@ from ingest.wiki_entities import build_wiki_entities, write_wiki_bundle
 
 MISSING_REASON = "no_resolvable_texture_or_parent_fallback"
 POLICY_NOTE = (
-    "无真实图标的物品/生物/结构会从首页分类预览、浏览列表与普通搜索结果中隐藏；"
+    "无真实图标的物品/生物会从首页分类预览、浏览列表与普通搜索结果中隐藏；"
+    "结构建筑始终保留在浏览/搜索列表（可用回退图标或字母徽章）；"
     "wiki_entries 仍保留完整词条，可通过 #/e/<kind>/<id> 深链打开。"
     "若搜索关键词与条目 id 完全一致（忽略大小写），仍会显示该条以便按 id 直达。"
 )
@@ -71,7 +72,8 @@ def _try_icon_b64(item_id: str) -> str | None:
     try:
         from app.icons import resolve_icon
 
-        hit = resolve_icon(item_id)
+        # Heybox bulk export: skip isometric compose (too slow); flat / model textures suffice.
+        hit = resolve_icon(item_id, allow_iso=False)
         if not hit:
             return None
         raw, _mime = hit
@@ -281,12 +283,45 @@ def export(pack_root: Path, out_dir: Path) -> None:
     # Lore pages never need item icons in browse rows (letter badge OK)
     for e in bundle["lore"]:
         keep_list_ids.add(e["id"])
+    # Structures must stay visible for modpack coverage even without unique icons.
+    for e in bundle["structures"]:
+        keep_list_ids.add(e["id"])
 
     def resolve_for_entry(entry: dict[str, Any]) -> bool:
         """Return True if entry may appear in user-facing lists."""
         kind = entry.get("kind")
         eid = entry["id"]
         if kind == "lore":
+            return True
+        if kind == "structure":
+            # Always keep; still try to attach a usable icon (incl. fallbacks).
+            candidates = _entry_icon_candidates(entry)
+            for icon_id in candidates:
+                if icon_id.startswith("local:"):
+                    if icon_id in icons:
+                        break
+                    continue
+                if icon_id not in icons:
+                    b64 = _try_icon_b64(icon_id)
+                    if b64:
+                        icons[icon_id] = b64
+                if icon_id in icons:
+                    refs = entry.get("image_refs")
+                    if isinstance(refs, list):
+                        entry["image_refs"] = [
+                            {"kind": "item_icon", "id": icon_id},
+                            *[
+                                r
+                                for r in refs
+                                if not (
+                                    isinstance(r, dict)
+                                    and r.get("kind") == "item_icon"
+                                    and r.get("id") == icon_id
+                                )
+                            ],
+                        ][:10]
+                    break
+            keep_list_ids.add(eid)
             return True
         candidates = _entry_icon_candidates(entry)
         resolved_id = ""
@@ -337,13 +372,13 @@ def export(pack_root: Path, out_dir: Path) -> None:
     inlined = _inline_local_file_refs(pack_root, bundle, icons)
     print(f"Inlined local images: {inlined}")
 
-    print("Resolving icons for all wiki entries…")
-    for e in bundle["items"]:
+    work = list(bundle["items"]) + list(bundle["mobs"]) + list(bundle["structures"])
+    total = len(work)
+    print(f"Resolving icons for {total} wiki entries…", flush=True)
+    for i, e in enumerate(work, 1):
         resolve_for_entry(e)
-    for e in bundle["mobs"]:
-        resolve_for_entry(e)
-    for e in bundle["structures"]:
-        resolve_for_entry(e)
+        if i % 500 == 0 or i == total:
+            print(f"  icons {i}/{total} resolved={len(icons)} missing={len(missing)}", flush=True)
 
     # Category seed icons (home grid)
     for seed in (
