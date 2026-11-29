@@ -41,15 +41,17 @@ CREATE TABLE IF NOT EXISTS meta (
 """
 
 
+_CJK_RE = re.compile(r"([\u4e00-\u9fff])")
+
+
 def cjk_expand(text: str) -> str:
     """在汉字间插入空格，便于 FTS5 unicode61 检索。"""
-    out: list[str] = []
-    for ch in text:
-        if "\u4e00" <= ch <= "\u9fff":
-            out.append(f" {ch} ")
-        else:
-            out.append(ch)
-    return re.sub(r"\s+", " ", "".join(out)).strip()
+    if not text:
+        return ""
+    # 配方等长文本只索引前 1200 字，避免构建过慢
+    if len(text) > 1200:
+        text = text[:1200]
+    return re.sub(r"\s+", " ", _CJK_RE.sub(r" \1 ", text)).strip()
 
 
 def connect(db_path: Path) -> sqlite3.Connection:

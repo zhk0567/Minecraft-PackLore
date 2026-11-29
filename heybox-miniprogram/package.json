@@ -16,8 +16,8 @@
     "vite": "^6.0.0"
   },
   "heybox": {
-    "name": "乌托邦整合包Wiki",
-    "desc": "乌托邦探险之旅整合包离线百科：任务Wiki、机制必看、物品与魔改说明，强大检索，无AI对话。",
+    "name": "Minecraft乌托邦Wiki",
+    "desc": "Minecraft 乌托邦探险之旅整合包离线百科：任务Wiki、机制必看、物品与魔改说明，强大检索，无AI对话。",
     "category": "tool",
     "icon": "assets/icon.png",
     "coverImages": ["assets/cover.png"],

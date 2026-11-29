@@ -67,8 +67,17 @@ def build(
 
     if "2" in phases or "recipe" in phases:
         print("[Phase2] Recipes & tags ...")
-        docs = parse_recipes_and_tags(pack_root)
-        n = insert_documents(conn, docs)
+        batch = []
+        n = 0
+        for doc in parse_recipes_and_tags(pack_root):
+            batch.append(doc)
+            if len(batch) >= 500:
+                n += insert_documents(conn, batch)
+                batch.clear()
+                if n % 2500 == 0:
+                    print(f"  ... inserted {n}")
+        if batch:
+            n += insert_documents(conn, batch)
         total += n
         print(f"  +{n} recipe/tag docs")
 

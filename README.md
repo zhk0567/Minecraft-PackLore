@@ -1,8 +1,10 @@
-# PackLore
+# Minecraft PackLore
 
 **Local knowledge base for Minecraft modpacks** — extract FTB Quests / KubeJS / lang / configs / recipes into a searchable SQLite index, with an optional desktop RAG chat UI and a Heybox (小黑盒) offline wiki mini-program.
 
-> PackLore indexes **your** installed pack on disk. It does **not** ship mod JARs, decompiled source, or copyrighted pack assets.
+Repo: [zhk0567/Minecraft-PackLore](https://github.com/zhk0567/Minecraft-PackLore)
+
+> Minecraft PackLore indexes **your** installed pack on disk. It does **not** ship mod JARs, decompiled source, or copyrighted pack assets.
 
 ## Features
 

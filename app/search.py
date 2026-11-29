@@ -10,21 +10,36 @@ from app.db import cjk_expand
 
 
 def _fts_query(q: str) -> str:
-    # 拆成 token，FTS AND
+    """中文按字分词后不宜全部 AND；前几字 AND，其余 OR，再与英文/ID token AND。"""
     q = q.strip()
     if not q:
         return ""
     expanded = cjk_expand(q)
     tokens = [t for t in re.split(r"\s+", expanded) if t]
-    # 去掉 FTS 特殊字符
-    clean = []
+    cjk: list[str] = []
+    other: list[str] = []
     for t in tokens:
-        t2 = re.sub(r'[^\w\u4e00-\u9fff:\.\-#/]', "", t, flags=re.U)
-        if t2:
-            clean.append(f'"{t2}"' if ":" in t2 or "/" in t2 or "#" in t2 else t2)
-    if not clean:
+        t2 = re.sub(r"[^\w\u4e00-\u9fff:\.\-#/]", "", t, flags=re.U)
+        if not t2:
+            continue
+        if re.fullmatch(r"[\u4e00-\u9fff]", t2):
+            cjk.append(t2)
+        else:
+            other.append(f'"{t2}"' if any(ch in t2 for ch in ":/#") else t2)
+
+    parts: list[str] = []
+    if other:
+        parts.append(" AND ".join(other[:6]))
+    if cjk:
+        head = cjk[:4]
+        tail = cjk[4:12]
+        cjk_part = " AND ".join(head)
+        if tail:
+            cjk_part = f"({cjk_part}) AND ({' OR '.join(tail)})"
+        parts.append(cjk_part)
+    if not parts:
         return ""
-    return " AND ".join(clean[:12])
+    return " AND ".join(parts)
 
 
 def search_docs(
