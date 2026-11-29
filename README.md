@@ -1,0 +1,67 @@
+# PackLore
+
+**Local knowledge base for Minecraft modpacks** — extract FTB Quests / KubeJS / lang / configs / recipes into a searchable SQLite index, with an optional desktop RAG chat UI and a Heybox (小黑盒) offline wiki mini-program.
+
+> PackLore indexes **your** installed pack on disk. It does **not** ship mod JARs, decompiled source, or copyrighted pack assets.
+
+## Features
+
+- **Phase 0**: FTB Quests (including pack “Wiki” chapters) + KubeJS scripts  
+- **Phase 1**: Item/block lang names from jars + config text search  
+- **Phase 2**: Recipe & tag summaries from datapacks inside jars  
+- **Phase 3**: Crash-report / log helper + on-demand single-mod inspector  
+- **Heybox mini-program**: retrieval-only rich wiki browser (no AI chat; production CSP blocks page network)
+
+## Quick start (desktop)
+
+```powershell
+Set-Location -LiteralPath "F:\commercial\杂\packlore"
+python -m pip install -r requirements.txt
+$env:PACKLORE_PACK_ROOT = "C:\path\to\your\instance\.minecraft"
+python ingest\build_index.py --phases 0,1,2,3
+python -m app.main
+```
+
+Open http://127.0.0.1:8787
+
+Optional LLM (desktop RAG only): set `PACKLORE_LLM_API_KEY` — see `.env.example`.
+
+## Legal
+
+| OK | Not OK |
+|----|--------|
+| Personal local extraction & search | Redistributing mod JARs / decompiled code in this repo |
+| Publishing **this tooling** under MIT | Shipping copyrighted quest art, music, or full pack dumps in a public repo |
+| Exporting **your** pack text for a private/local mini-app build | Claiming answers without citations in RAG mode |
+
+Keep `data/*.db` and `data/exports/` gitignored. Only commit code + empty `data/.gitkeep`.
+
+## Layout
+
+```
+packlore/
+  app/                 FastAPI search + optional RAG
+  ingest/              Extractors + build_index + export_heybox
+  static/              Desktop web UI
+  tools/inspect_mod.py On-demand jar deep-dive
+  heybox-miniprogram/  Xiaoheihe workshop mini-app (offline wiki)
+  examples/            Example env / pack-root notes
+```
+
+## Heybox mini-program
+
+See [heybox-miniprogram/README.md](heybox-miniprogram/README.md) and [docs/HEYBOX_ZH.md](docs/HEYBOX_ZH.md) (简体中文操作说明).
+
+Suggested display name: **乌托邦整合包 Wiki** (change `package.json#heybox.name`).
+
+## Example pack path (not a default)
+
+Some maintainers use Utopia Adventure (`乌托邦探险之旅`) locally:
+
+`E:\游戏\MC\.minecraft\instances\乌托邦探险之旅-3.5.2\.minecraft`
+
+Always pass via `PACKLORE_PACK_ROOT` or `--pack`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

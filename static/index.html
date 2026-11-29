@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PackLore · 整合包知识站</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="bg"></div>
+  <header class="top">
+    <div class="brand">
+      <div class="mark">P</div>
+      <div>
+        <h1>PackLore · 整合包知识站</h1>
+        <p class="sub">本地知识库 · 任务 / 配置 / 配方 / 崩溃助手 · 强制引用作答</p>
+      </div>
+    </div>
+    <div id="stats" class="stats">加载中…</div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="ask">问答</button>
+    <button class="tab" data-tab="browse">检索浏览</button>
+    <button class="tab" data-tab="items">物品名</button>
+    <button class="tab" data-tab="crash">崩溃助手</button>
+  </nav>
+
+  <main>
+    <section id="panel-ask" class="panel active">
+      <div class="row">
+        <textarea id="question" rows="3" placeholder="例如：机制修改必看有哪些？鞘翅怎么合成？蜜蜂世界怎么进？"></textarea>
+      </div>
+      <div class="row filters">
+        <label><input type="checkbox" name="src" value="ftbquests" checked /> 任务</label>
+        <label><input type="checkbox" name="src" value="kubejs" checked /> KubeJS</label>
+        <label><input type="checkbox" name="src" value="lang" checked /> 语言</label>
+        <label><input type="checkbox" name="src" value="config" checked /> 配置</label>
+        <label><input type="checkbox" name="src" value="recipe" checked /> 配方</label>
+        <label><input type="checkbox" name="src" value="tag" checked /> 标签</label>
+        <label><input type="checkbox" name="src" value="crash" checked /> 崩溃日志</label>
+        <button id="btn-ask" class="primary">提问</button>
+      </div>
+      <article id="answer" class="card answer empty">答案会出现在这里。未配置 API Key 时返回检索摘要。</article>
+      <div id="ask-hits" class="hits"></div>
+    </section>
+
+    <section id="panel-browse" class="panel">
+      <div class="row">
+        <input id="search-q" type="search" placeholder="全文检索任务、配置、配方…" />
+        <button id="btn-search" class="primary">搜索</button>
+      </div>
+      <div id="search-hits" class="hits"></div>
+    </section>
+
+    <section id="panel-items" class="panel">
+      <div class="row">
+        <input id="item-q" type="search" placeholder="物品中文名或 ID，如 鞘翅 / minecraft:elytra" />
+        <button id="btn-items" class="primary">查物品</button>
+      </div>
+      <div id="item-hits" class="hits"></div>
+    </section>
+
+    <section id="panel-crash" class="panel">
+      <div class="row">
+        <textarea id="crash-text" rows="10" placeholder="粘贴 crash-report 或日志片段…"></textarea>
+      </div>
+      <div class="row">
+        <button id="btn-crash" class="primary">分析崩溃</button>
+      </div>
+      <pre id="crash-out" class="card code empty">分析结果…</pre>
+    </section>
+  </main>
+
+  <footer>
+    <span>PackLore · MIT · 个人本地工具，勿二次分发模组资源</span>
+    <span id="built"></span>
+  </footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

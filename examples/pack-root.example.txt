@@ -1,0 +1,10 @@
+Set PACKLORE_PACK_ROOT to the folder that contains:
+  mods/
+  config/
+  kubejs/          (optional)
+  crash-reports/   (optional)
+
+Prism / MultiMC / PCL instance example:
+  <instance>/.minecraft
+
+Never commit a real absolute path into tracked config defaults.

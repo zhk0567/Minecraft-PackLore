@@ -1,0 +1,140 @@
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Iterable
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+  doc_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  refs_json TEXT NOT NULL,
+  tags TEXT
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+  doc_id UNINDEXED,
+  source UNINDEXED,
+  kind UNINDEXED,
+  title,
+  body,
+  tags,
+  tokenize = 'unicode61'
+);
+
+CREATE TABLE IF NOT EXISTS items (
+  item_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+"""
+
+
+def cjk_expand(text: str) -> str:
+    """在汉字间插入空格，便于 FTS5 unicode61 检索。"""
+    out: list[str] = []
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff":
+            out.append(f" {ch} ")
+        else:
+            out.append(ch)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    return conn
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    conn.commit()
+
+
+def reset_db(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        DROP TABLE IF EXISTS documents_fts;
+        DROP TABLE IF EXISTS documents;
+        DROP TABLE IF EXISTS items;
+        DROP TABLE IF EXISTS meta;
+        """
+    )
+    init_db(conn)
+
+
+def insert_documents(conn: sqlite3.Connection, docs: Iterable[dict[str, Any]]) -> int:
+    n = 0
+    for d in docs:
+        refs = d.get("refs") or {}
+        title = d.get("title", "")
+        text = d.get("text", "")
+        tags = d.get("tags", "")
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO documents(doc_id, source, kind, title, text, refs_json, tags)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                d["doc_id"],
+                d.get("source", ""),
+                d.get("kind", ""),
+                title,
+                text,
+                json.dumps(refs, ensure_ascii=False),
+                tags,
+            ),
+        )
+        conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (d["doc_id"],))
+        conn.execute(
+            """
+            INSERT INTO documents_fts(doc_id, source, kind, title, body, tags)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                d["doc_id"],
+                d.get("source", ""),
+                d.get("kind", ""),
+                cjk_expand(title),
+                cjk_expand(text),
+                cjk_expand(tags),
+            ),
+        )
+        n += 1
+        if n % 2000 == 0:
+            conn.commit()
+    conn.commit()
+    return n
+
+
+def upsert_items(conn: sqlite3.Connection, name_map: dict[str, str]) -> int:
+    for iid, name in name_map.items():
+        conn.execute(
+            "INSERT OR REPLACE INTO items(item_id, display_name) VALUES (?, ?)",
+            (iid, name),
+        )
+    conn.commit()
+    return len(name_map)
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
+        (key, value),
+    )
+    conn.commit()

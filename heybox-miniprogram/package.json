@@ -1,0 +1,28 @@
+{
+  "name": "packlore-heybox-wiki",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "hb-sdk": "hb-sdk",
+    "dev": "hb-sdk dev",
+    "build": "hb-sdk build",
+    "deploy": "hb-sdk remote deploy"
+  },
+  "dependencies": {
+    "@heybox/hb-sdk": "latest"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  },
+  "heybox": {
+    "name": "乌托邦整合包Wiki",
+    "desc": "乌托邦探险之旅整合包离线百科：任务Wiki、机制必看、物品与魔改说明，强大检索，无AI对话。",
+    "category": "tool",
+    "icon": "assets/icon.png",
+    "coverImages": ["assets/cover.png"],
+    "platforms": ["android", "ios", "ohos", "windows", "macos"],
+    "permissions": {},
+    "miniProgramId": "01a226a1-6a0c-75c9-888b-ca3c01438dab"
+  }
+}

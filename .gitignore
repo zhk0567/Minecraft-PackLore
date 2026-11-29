@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# PackLore local index / exports (do not commit pack IP)
+data/*.db
+data/*.db-*
+data/exports/
+data/cache/
+*.log
+
+# Heybox bundled pack text (generate locally via export_heybox.py)
+heybox-miniprogram/public/data/**
+!heybox-miniprogram/public/data/.gitkeep
+heybox-miniprogram/dist/
+heybox-miniprogram/node_modules/
+
+# Node / Heybox miniapp
+node_modules/
+dist/
+.DS_Store
+*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+Thumbs.db
+Desktop.ini
