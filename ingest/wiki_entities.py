@@ -18,6 +18,7 @@ from ingest.wiki_graph import (
 
 _HEX = re.compile(r"^[0-9A-Fa-f]{8,}$")
 _SPAWN_EGG = re.compile(r"^(.+)_spawn_egg$")
+_IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 
 def _display(name_map: dict[str, str], item_id: str) -> str:
@@ -32,6 +33,60 @@ def _entity_id_from_egg(item_id: str) -> str | None:
     if not m:
         return None
     return f"{ns}:{m.group(1)}"
+
+
+def _safe_rel(path: Path, root: Path) -> str:
+    rel = path.relative_to(root)
+    return str(rel).replace("\\", "/")
+
+
+def _index_local_images(pack_root: Path) -> dict[str, list[str]]:
+    """filename token -> relative image paths under pack root."""
+    idx: dict[str, list[str]] = defaultdict(list)
+    scan_roots = [
+        pack_root / "screenshots",
+        pack_root / "kubejs" / "assets",
+        pack_root / "kubejs" / "client_scripts",
+    ]
+    for base in scan_roots:
+        if not base.exists():
+            continue
+        for p in base.rglob("*"):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in _IMG_EXTS:
+                continue
+            try:
+                rel = _safe_rel(p, pack_root)
+            except Exception:
+                continue
+            stem = p.stem.lower()
+            for token in re.split(r"[^a-z0-9]+", stem):
+                if len(token) < 3:
+                    continue
+                bucket = idx[token]
+                if len(bucket) < 6 and rel not in bucket:
+                    bucket.append(rel)
+    return idx
+
+
+def _pick_local_images(
+    image_index: dict[str, list[str]], tokens: list[str], cap: int = 3
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw in tokens:
+        for token in re.split(r"[^a-z0-9]+", (raw or "").lower()):
+            if len(token) < 3:
+                continue
+            for rel in image_index.get(token, []):
+                if rel in seen:
+                    continue
+                seen.add(rel)
+                out.append({"kind": "local_file", "path": rel})
+                if len(out) >= cap:
+                    return out
+    return out
 
 
 def build_wiki_entities(
@@ -51,6 +106,7 @@ def build_wiki_entities(
     lore_by_item: dict[str, list[dict[str, Any]]] = defaultdict(list)
     lore_pages: list[dict[str, Any]] = []
     mob_hints: dict[str, dict[str, Any]] = {}
+    local_images = _index_local_images(pack_root)
 
     for d in quest_docs:
         kind = d.get("kind")
@@ -111,6 +167,7 @@ def build_wiki_entities(
                     re.search(r"[\u4e00-\u9fff]", t)
                     and 1 < len(t) <= 8
                     and "：" not in t
+                    and not re.match(r"^\d+\s*[x×X*]?", t)
                     and not re.search(r"找到|抵达|也许|群系|需要|可以|击败|获得|按下", t)
                 ):
                     title = t
@@ -155,6 +212,19 @@ def build_wiki_entities(
         for cand in (f"{eid.split(':')[0]}:entities/{eid.split(':')[1]}", f"minecraft:entities/{eid.split(':')[-1]}"):
             if cand in loot_by_id:
                 loot_ids.append(cand)
+        image_refs: list[dict[str, str]] = []
+        image_refs.extend(
+            _pick_local_images(
+                local_images,
+                [eid, eid.split(":")[-1], title, title.replace(" ", "_")],
+                cap=3,
+            )
+        )
+        if egg:
+            image_refs.append({"kind": "item_icon", "id": egg})
+        for iid in (loot_by_id[loot_ids[0]]["items"] if loot_ids else [])[:3]:
+            if isinstance(iid, str) and ":" in iid:
+                image_refs.append({"kind": "item_icon", "id": iid})
         mobs_out.append(
             {
                 "id": eid,
@@ -165,9 +235,11 @@ def build_wiki_entities(
                 "lore": hint.get("snippets") or [],
                 "loot_tables": loot_ids,
                 "loot_items": (loot_by_id[loot_ids[0]]["items"] if loot_ids else [])[:30],
+                "image_refs": image_refs[:8],
             }
         )
 
+    mob_egg_by_entity = {m["id"]: m.get("spawn_egg") for m in mobs_out if m.get("spawn_egg")}
     structures_out: list[dict[str, Any]] = []
     for sid, meta in KNOWN_STRUCTURES.items():
         loot_resolved = []
@@ -185,6 +257,18 @@ def build_wiki_entities(
             if it not in seen:
                 seen.add(it)
                 uniq_items.append(it)
+        image_refs = _pick_local_images(
+            local_images,
+            [sid, sid.split(":")[-1], *(meta.get("names") or [])],
+            cap=4,
+        )
+        for mob_id in (meta.get("mobs") or [])[:3]:
+            egg = mob_egg_by_entity.get(mob_id)
+            if egg:
+                image_refs.append({"kind": "item_icon", "id": egg})
+        for iid in uniq_items[:4]:
+            if isinstance(iid, str) and ":" in iid:
+                image_refs.append({"kind": "item_icon", "id": iid})
         structures_out.append(
             {
                 "id": sid,
@@ -195,6 +279,7 @@ def build_wiki_entities(
                 "mobs": meta.get("mobs") or [],
                 "loot_tables": loot_resolved,
                 "loot_items": uniq_items[:40],
+                "image_refs": image_refs[:10],
             }
         )
 

@@ -135,6 +135,13 @@ body {
 .mw-result:hover { background: #f4f8ff; }
 .mw-result h3 { margin: 0; font-size: 1rem; color: var(--link); font-weight: 600; }
 .mw-result .meta { color: var(--muted); font-size: 0.78rem; }
+.mw-more {
+  display: block; width: 100%; margin: 0.6rem 0 0.2rem; padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line-soft); border-radius: 4px; background: #fff;
+  cursor: pointer; font: inherit; color: var(--link);
+}
+.mw-more:hover { background: #f4f8ff; }
+.mw-more:disabled { opacity: 0.65; cursor: wait; }
 
 .mw-article { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 1rem; align-items: start; }
 .mw-article[hidden] { display: none !important; }
@@ -166,6 +173,36 @@ body {
 .muted { color: var(--muted); }
 .mw-back { margin-bottom: 0.65rem; }
 .mw-back button { color: var(--link); background: none; border: 0; font: inherit; cursor: pointer; }
+.wiki-media { margin-bottom: 0.75rem; }
+.wiki-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.55rem;
+}
+.wiki-media-card {
+  margin: 0;
+  border: 1px solid var(--line-soft);
+  background: #fff;
+}
+.wiki-media-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #eceff2;
+}
+.wiki-media-card figcaption {
+  padding: 0.32rem 0.45rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.wiki-media-empty {
+  border: 1px dashed var(--line-soft);
+  background: #f8f9fa;
+  color: var(--muted);
+  padding: 0.8rem;
+}
 
 .composer {
   background: #fff; border: 1px solid var(--line-soft); padding: 0.75rem; margin-bottom: 0.85rem;
