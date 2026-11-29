@@ -28,7 +28,7 @@ from app.llm_settings import (
 )
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
-from app.wiki_v2 import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
+from app.wiki import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
 from config import DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
 

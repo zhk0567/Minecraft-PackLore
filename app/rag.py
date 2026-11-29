@@ -10,7 +10,7 @@ import sqlite3
 
 from app.llm_settings import active_llm, llm_ready
 from app.search import lookup_item, search_docs
-from app.wiki_v2 import wiki_get, wiki_search
+from app.wiki import wiki_get, wiki_search
 
 
 SYSTEM_PROMPT = """你是 Minecraft PackLore：Minecraft 整合包本地知识助手（当前索引来自用户本机整合包数据）。

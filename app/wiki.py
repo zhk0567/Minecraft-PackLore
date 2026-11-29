@@ -5,31 +5,85 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from app.db import cjk_expand, query_terms
+from app.db import cjk_expand
 from app.icons import icon_url
-from config import PACK_ROOT
-
-_QTY_TITLE = re.compile(
-    r"^(?:\d{1,6}\s*[x×X*]\s*|\d{2,6}(?=[\u4e00-\u9fff]))"
+from app.query_norm import expand_query_variants, lookup_terms
+from config import DB_PATH, PACK_ROOT
+from ingest.creative_tabs import (
+    BLOCK_TABS,
+    TAB_ORDER,
+    TAB_TITLE,
+    classify_item,
+    clean_display_title,
+    group_items,
+    prefer_display_title,
+    pretty_item_path,
+    vanilla_name_map,
 )
 
 
 def clean_wiki_title(title: str, fallback: str = "") -> str:
-    raw = (title or "").strip()
-    cleaned = _QTY_TITLE.sub("", raw).strip()
-    return cleaned or fallback or raw
+    return clean_display_title(title, fallback=fallback)
 
 
-def _entry_payload(entry_id: str, kind: str, title: str) -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def _name_helpers() -> dict[str, str]:
+    root = str(PACK_ROOT) if PACK_ROOT else ""
+    return vanilla_name_map(root) if root else {}
+
+
+def _resolve_item_title(
+    conn: sqlite3.Connection | None,
+    entry_id: str,
+    stored: str,
+    data: dict[str, Any] | None = None,
+) -> str:
+    candidates: list[str] = []
+    if data and isinstance(data.get("display_name"), str):
+        candidates.append(data["display_name"])
+    if conn is not None:
+        row = conn.execute(
+            "SELECT display_name FROM items WHERE item_id = ?", (entry_id,)
+        ).fetchone()
+        if row and row[0]:
+            candidates.append(row[0])
+    van = _name_helpers()
+    if entry_id in van:
+        candidates.append(van[entry_id])
+    candidates.append(stored)
+    return prefer_display_title(entry_id, *candidates, name_map=van or None)
+
+
+def _entry_payload(
+    entry_id: str,
+    kind: str,
+    title: str,
+    *,
+    conn: sqlite3.Connection | None = None,
+    tab: str | None = None,
+    data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if kind == "item":
+        resolved = _resolve_item_title(conn, entry_id, title, data)
+        return {
+            "id": entry_id,
+            "kind": kind,
+            "title": resolved,
+            "icon": icon_url(entry_id),
+            "tab": tab
+            or (data or {}).get("tab")
+            or classify_item(entry_id, (data or {}).get("tags")),
+        }
     return {
         "id": entry_id,
         "kind": kind,
-        "title": clean_wiki_title(title, fallback=entry_id.split(":")[-1]),
-        "icon": icon_url(entry_id) if kind == "item" else None,
+        "title": clean_wiki_title(title, fallback=pretty_item_path(entry_id)),
+        "icon": None,
     }
 
 
@@ -61,50 +115,49 @@ def wiki_search(conn: sqlite3.Connection, q: str, limit: int = 40, kind: str | N
     q = (q or "").strip()
     if not q:
         return []
-    seen_ids: set[str] = set()
-    acc: list[sqlite3.Row] = []
 
-    def _add(chunk: list[sqlite3.Row]) -> None:
-        for r in chunk:
-            if r["entry_id"] in seen_ids:
-                continue
-            seen_ids.add(r["entry_id"])
-            acc.append(r)
-            if len(acc) >= limit:
-                return
+    scored: dict[str, dict[str, Any]] = {}
 
-    terms = sorted(query_terms(q), key=lambda t: (-len(t), t))
-    for term in terms:
-        like = f"%{term}%"
+    def _add(rows: list[sqlite3.Row], weight: float) -> None:
+        for i, r in enumerate(rows):
+            eid = r["entry_id"]
+            if eid not in scored:
+                scored[eid] = {"row": r, "score": 0.0}
+            scored[eid]["score"] += weight / (1.0 + i)
+
+    variants = expand_query_variants(q, max_variants=10)
+    terms = lookup_terms(q, max_terms=12)
+    cap = max(limit * 2, 24)
+
+    for v in variants[:6]:
+        like = f"%{v}%"
         if kind:
-            chunk = conn.execute(
+            rows = conn.execute(
                 """
                 SELECT entry_id, kind, title, data_json FROM wiki_entries
-                WHERE kind = ? AND (title = ? OR title LIKE ? OR entry_id LIKE ?)
-                ORDER BY CASE WHEN title = ? THEN 0 WHEN title LIKE ? THEN 1 ELSE 2 END
+                WHERE kind = ? AND (title = ? OR title LIKE ? OR entry_id LIKE ? OR data_json LIKE ?)
                 LIMIT ?
                 """,
-                (kind, term, like, like, term, like, limit),
+                (kind, v, like, like, like, cap),
             ).fetchall()
         else:
-            chunk = conn.execute(
+            rows = conn.execute(
                 """
                 SELECT entry_id, kind, title, data_json FROM wiki_entries
-                WHERE title = ? OR title LIKE ? OR entry_id LIKE ?
-                ORDER BY CASE WHEN title = ? THEN 0 WHEN title LIKE ? THEN 1 ELSE 2 END
+                WHERE title = ? OR title LIKE ? OR entry_id LIKE ? OR data_json LIKE ?
                 LIMIT ?
                 """,
-                (term, like, like, term, like, limit),
+                (v, like, like, like, cap),
             ).fetchall()
-        _add(chunk)
-        if len(acc) >= limit:
-            break
+        _add(rows, weight=2.0)
 
-    if len(acc) < limit:
-        token = _fts_token(q)
+    for term in terms:
+        token = _fts_token(term)
+        if not token:
+            continue
         try:
             if kind:
-                chunk = conn.execute(
+                rows = conn.execute(
                     """
                     SELECT e.entry_id, e.kind, e.title, e.data_json
                     FROM wiki_fts f
@@ -112,10 +165,10 @@ def wiki_search(conn: sqlite3.Connection, q: str, limit: int = 40, kind: str | N
                     WHERE wiki_fts MATCH ? AND e.kind = ?
                     LIMIT ?
                     """,
-                    (token, kind, limit),
+                    (token, kind, cap),
                 ).fetchall()
             else:
-                chunk = conn.execute(
+                rows = conn.execute(
                     """
                     SELECT e.entry_id, e.kind, e.title, e.data_json
                     FROM wiki_fts f
@@ -123,12 +176,17 @@ def wiki_search(conn: sqlite3.Connection, q: str, limit: int = 40, kind: str | N
                     WHERE wiki_fts MATCH ?
                     LIMIT ?
                     """,
-                    (token, limit),
+                    (token, cap),
                 ).fetchall()
-            _add(chunk)
         except Exception:
-            pass
-    return [_entry_payload(r["entry_id"], r["kind"], r["title"]) for r in acc]
+            rows = []
+        _add(rows, weight=2.5)
+
+    ranked = sorted(scored.values(), key=lambda x: (-x["score"], x["row"]["title"]))[:limit]
+    return [
+        _entry_payload(x["row"]["entry_id"], x["row"]["kind"], x["row"]["title"], conn=conn)
+        for x in ranked
+    ]
 
 
 def wiki_get(conn: sqlite3.Connection, entry_id: str) -> dict[str, Any] | None:
@@ -147,9 +205,12 @@ def wiki_get(conn: sqlite3.Connection, entry_id: str) -> dict[str, Any] | None:
     data = json.loads(row["data_json"])
     data["id"] = row["entry_id"]
     data["kind"] = row["kind"]
-    data["title"] = clean_wiki_title(row["title"], fallback=row["entry_id"].split(":")[-1])
     if data.get("kind") == "item":
+        data["title"] = _resolve_item_title(conn, row["entry_id"], row["title"], data)
+        data["tab"] = data.get("tab") or classify_item(row["entry_id"], data.get("tags"))
         data["icon"] = icon_url(row["entry_id"])
+    else:
+        data["title"] = clean_wiki_title(row["title"], fallback=row["entry_id"].split(":")[-1])
     if data.get("spawn_egg"):
         data["icon"] = icon_url(data["spawn_egg"])
     crafted_by = data.get("crafted_by") or []
@@ -252,22 +313,116 @@ def resolve_wiki_image_path(rel_path: str) -> Path | None:
     return cand
 
 
-def wiki_browse(
-    conn: sqlite3.Connection, kind: str, limit: int = 40, offset: int = 0
-) -> dict[str, Any]:
-    total = conn.execute(
-        "SELECT COUNT(*) FROM wiki_entries WHERE kind = ?",
-        (kind,),
-    ).fetchone()[0]
+_ITEM_BROWSE_CACHE: dict[str, Any] = {"key": "", "items": None}
+
+
+def _prepared_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """全量物品浏览缓存（标题已清洗 + 创造栏 tab）。"""
+    meta = conn.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
+    try:
+        mtime = DB_PATH.stat().st_mtime_ns
+    except Exception:
+        mtime = 0
+    cache_key = f"{meta[0] if meta else ''}|{mtime}"
+    cached = _ITEM_BROWSE_CACHE.get("items")
+    if _ITEM_BROWSE_CACHE.get("key") == cache_key and cached is not None:
+        return cached  # type: ignore[return-value]
+
     rows = conn.execute(
-        "SELECT entry_id, kind, title FROM wiki_entries WHERE kind = ? ORDER BY title LIMIT ? OFFSET ?",
-        (kind, limit, offset),
+        "SELECT entry_id, kind, title, data_json FROM wiki_entries WHERE kind = 'item'",
     ).fetchall()
-    entries = [_entry_payload(r["entry_id"], r["kind"], r["title"]) for r in rows]
+    item_names = {
+        r[0]: r[1]
+        for r in conn.execute("SELECT item_id, display_name FROM items").fetchall()
+    }
+    van = _name_helpers()
+    prepared: list[dict[str, Any]] = []
+    for r in rows:
+        data: dict[str, Any] = {}
+        try:
+            data = json.loads(r["data_json"] or "{}")
+        except Exception:
+            data = {}
+        tab_id = data.get("tab") or classify_item(r["entry_id"], data.get("tags"))
+        eid = r["entry_id"]
+        title = prefer_display_title(
+            eid,
+            data.get("display_name") if isinstance(data.get("display_name"), str) else None,
+            item_names.get(eid),
+            van.get(eid),
+            r["title"],
+            name_map=van or None,
+        )
+        prepared.append(
+            {
+                "id": eid,
+                "kind": "item",
+                "title": title,
+                "icon": icon_url(eid),
+                "tab": tab_id,
+            }
+        )
+    prepared.sort(key=lambda e: (e.get("title") or "", e.get("id") or ""))
+    _ITEM_BROWSE_CACHE["key"] = cache_key
+    _ITEM_BROWSE_CACHE["items"] = prepared
+    return prepared
+
+
+def wiki_browse(
+    conn: sqlite3.Connection,
+    kind: str,
+    limit: int = 40,
+    offset: int = 0,
+    tab: str | None = None,
+    scope: str | None = None,
+) -> dict[str, Any]:
+    """物品/方块浏览：按创造栏分组多列；其它 kind 仍为扁平分页。"""
+    if kind != "item":
+        total = conn.execute(
+            "SELECT COUNT(*) FROM wiki_entries WHERE kind = ?",
+            (kind,),
+        ).fetchone()[0]
+        rows = conn.execute(
+            "SELECT entry_id, kind, title FROM wiki_entries WHERE kind = ? ORDER BY title LIMIT ? OFFSET ?",
+            (kind, limit, offset),
+        ).fetchall()
+        entries = [
+            _entry_payload(r["entry_id"], r["kind"], r["title"], conn=conn) for r in rows
+        ]
+        return {
+            "mode": "flat",
+            "entries": entries,
+            "total": int(total),
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(entries) < int(total),
+        }
+
+    prepared_all = _prepared_items(conn)
+    prepared = prepared_all
+    if scope == "blocks":
+        prepared = [e for e in prepared if e.get("tab") in BLOCK_TABS]
+    if tab:
+        prepared = [e for e in prepared if e.get("tab") == tab]
+        total = len(prepared)
+        page = prepared[offset : offset + limit]
+        return {
+            "mode": "tab",
+            "tab": tab,
+            "title": TAB_TITLE.get(tab, tab),
+            "entries": page,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(page) < total,
+        }
+
+    preview = max(12, min(limit, 72))
+    groups = group_items(prepared, scope=scope, preview=preview)
     return {
-        "entries": entries,
-        "total": int(total),
-        "offset": offset,
-        "limit": limit,
-        "has_more": offset + len(entries) < int(total),
+        "mode": "grouped",
+        "scope": scope or "",
+        "groups": groups,
+        "total": len(prepared),
+        "tabs": [{"id": t, "title": TAB_TITLE[t]} for t in TAB_ORDER],
     }

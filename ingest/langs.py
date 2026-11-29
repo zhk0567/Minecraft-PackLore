@@ -53,9 +53,17 @@ def _interesting(key: str) -> bool:
 
 def parse_langs(pack_root: Path, max_docs: int = 80000) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """返回 (检索文档, item_id->显示名 映射)。"""
+    from ingest.creative_tabs import discover_vanilla_jar, load_lang_map_from_jar
+
     mods = pack_root / "mods"
     docs: list[dict[str, Any]] = []
     name_map: dict[str, str] = {}
+
+    # 原版 client jar 中文名（mods 里通常没有 minecraft 语言包）
+    van_jar = discover_vanilla_jar(pack_root)
+    if van_jar:
+        name_map.update(load_lang_map_from_jar(van_jar))
+
     if not mods.exists():
         return docs, name_map
 

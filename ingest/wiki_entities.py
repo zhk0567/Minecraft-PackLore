@@ -8,6 +8,12 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from ingest.creative_tabs import (
+    classify_item,
+    group_items,
+    prefer_display_title,
+    vanilla_name_map,
+)
 from ingest.quests import parse_quests
 from ingest.wiki_graph import (
     KNOWN_STRUCTURES,
@@ -151,6 +157,9 @@ def build_wiki_entities(
     item_ids.update(lore_by_item.keys())
     item_ids = {i for i in item_ids if isinstance(i, str) and ":" in i and not i.startswith("#")}
 
+    van = vanilla_name_map(str(pack_root))
+    merged_names = {**van, **name_map}
+
     items_out: list[dict[str, Any]] = []
     for iid in sorted(item_ids):
         crafted = as_output.get(iid, [])[:10]
@@ -158,24 +167,25 @@ def build_wiki_entities(
         drops_from = loot_by_item.get(iid, [])[:12]
         lore = lore_by_item.get(iid, [])[:8]
         durability = VANILLA_DURABILITY.get(iid)
-        title = _display(name_map, iid)
-        # Prefer a short Chinese lore title when lang name is English-only
-        if not re.search(r"[\u4e00-\u9fff]", title):
-            for sn in lore:
-                t = str(sn.get("title") or "").strip()
-                if (
-                    re.search(r"[\u4e00-\u9fff]", t)
-                    and 1 < len(t) <= 8
-                    and "：" not in t
-                    and not re.match(r"^\d+\s*[x×X*]?", t)
-                    and not re.search(r"找到|抵达|也许|群系|需要|可以|击败|获得|按下", t)
-                ):
-                    title = t
-                    break
+        lore_candidates = []
+        for sn in lore:
+            t = str(sn.get("title") or "").strip()
+            if t:
+                lore_candidates.append(t)
+        title = prefer_display_title(
+            iid,
+            merged_names.get(iid),
+            _display(name_map, iid),
+            *lore_candidates[:3],
+            name_map=merged_names,
+        )
+        tab = classify_item(iid)
         entry = {
             "id": iid,
             "kind": "item",
             "title": title,
+            "display_name": merged_names.get(iid) or title,
+            "tab": tab,
             "durability": durability,
             "crafted_by": crafted,
             "used_in": used_in,
@@ -369,11 +379,17 @@ def write_wiki_bundle(bundle: dict[str, Any], out_dir: Path) -> None:
         json.dumps(by_id, ensure_ascii=False),
         encoding="utf-8",
     )
-    # browse lists (lightweight)
+    # browse lists (lightweight) — items include creative-tab groups
+    item_rows = [
+        {"id": e["id"], "title": e["title"], "tab": e.get("tab")}
+        for e in bundle["items"]
+    ]
     (out_dir / "wiki_browse.json").write_text(
         json.dumps(
             {
-                "items": [{"id": e["id"], "title": e["title"]} for e in bundle["items"][:2000]],
+                "items": item_rows[:4000],
+                "item_groups": group_items(item_rows, preview=None),
+                "block_groups": group_items(item_rows, scope="blocks", preview=None),
                 "mobs": [{"id": e["id"], "title": e["title"]} for e in bundle["mobs"]],
                 "structures": [{"id": e["id"], "title": e["title"]} for e in bundle["structures"]],
                 "lore": [{"id": e["id"], "title": e["title"], "group": e.get("group")} for e in bundle["lore"]],
