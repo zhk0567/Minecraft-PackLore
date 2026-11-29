@@ -107,6 +107,18 @@ def _collect_ingredients(data: dict[str, Any]) -> list[str]:
             seen.add(ref)
             out.append(ref)
 
+    rtype = str(data.get("type") or "")
+    # Smithing table order: template → base → addition
+    if "smithing" in rtype.lower():
+        for field in ("template", "base", "addition"):
+            if field in data:
+                add(data[field])
+        if "ingredients" in data:
+            add(data["ingredients"])
+        if "ingredient" in data:
+            add(data["ingredient"])
+        return out
+
     if "key" in data and isinstance(data["key"], dict):
         for v in data["key"].values():
             add(v)
@@ -157,17 +169,72 @@ def _collect_results(data: dict[str, Any]) -> list[tuple[str, int]]:
     return out
 
 
+def _smithing_fields(data: dict[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for field in ("template", "base", "addition"):
+        ref = _ingredient_ref(data.get(field))
+        if ref:
+            out[field] = ref
+    return out
+
+
+def _tag_id_from_path(path: str) -> str | None:
+    parts = path.replace("\\", "/").split("/")
+    try:
+        di = parts.index("data")
+        ns = parts[di + 1]
+        ti = parts.index("tags")
+        # data/ns/tags/items/foo.json  or tags/blocks/...
+        rest = parts[ti + 2 :]
+        if not rest:
+            return None
+        name = "/".join(rest)
+        if name.endswith(".json"):
+            name = name[:-5]
+        if not name:
+            return None
+        return f"#{ns}:{name}"
+    except Exception:
+        return None
+
+
+def _parse_tag_values(data: dict[str, Any]) -> list[str]:
+    raw = data.get("values")
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for v in raw[:80]:
+        if isinstance(v, str) and v.strip():
+            s = v.strip()
+            if s.startswith("#") or ":" in s:
+                out.append(s)
+        elif isinstance(v, dict):
+            vid = v.get("id")
+            if isinstance(vid, str) and vid.strip():
+                s = vid.strip()
+                if s.startswith("#") or ":" in s:
+                    out.append(s)
+    return out
+
+
 def extract_recipe_edges(data: dict[str, Any], recipe_id: str) -> dict[str, Any] | None:
     results = _collect_results(data)
     ings = _collect_ingredients(data)
     if not results and not ings:
         return None
+    rtype = str(data.get("type") or "unknown")
     pattern = data.get("pattern") if isinstance(data.get("pattern"), list) else None
     key = _extract_key_map(data)
-    slots = _collect_slot_ingredients(data)
+    # Only shapeless-style ingredient arrays become craft-grid slots — never smithing/cooking.
+    slots = None
+    low = rtype.lower()
+    if "smithing" not in low and not any(
+        x in low for x in ("smelting", "blasting", "smoking", "campfire", "stonecutting")
+    ):
+        slots = _collect_slot_ingredients(data)
     edge: dict[str, Any] = {
         "recipe_id": recipe_id,
-        "type": str(data.get("type") or "unknown"),
+        "type": rtype,
         "results": [{"item": i, "count": c} for i, c in results],
         "ingredients": ings,
         "pattern": pattern,
@@ -179,6 +246,13 @@ def extract_recipe_edges(data: dict[str, Any], recipe_id: str) -> dict[str, Any]
     single = _ingredient_ref(data.get("ingredient"))
     if single:
         edge["input"] = single
+    smith = _smithing_fields(data)
+    if smith:
+        edge.update(smith)
+        # Prefer explicit smithing order even if ingredients were empty
+        ordered = [smith[k] for k in ("template", "base", "addition") if k in smith]
+        if ordered:
+            edge["ingredients"] = ordered
     return edge
 
 
@@ -277,6 +351,123 @@ def collect_structure_ids(pack_root: Path, max_structures: int = 20000) -> set[s
     return found
 
 
+def collect_item_tags(
+    pack_root: Path,
+    max_tags: int = 20000,
+) -> dict[str, list[str]]:
+    """Collect #namespace:path → member item/tag ids from jars and datapacks."""
+    tags: dict[str, list[str]] = {}
+
+    def handle_tag(norm: str, data: dict[str, Any]) -> None:
+        if len(tags) >= max_tags:
+            return
+        if "/tags/" not in norm:
+            return
+        # Prefer item tags; still accept blocks/other for recipe refs
+        tid = _tag_id_from_path(norm)
+        if not tid or tid in tags:
+            return
+        values = _parse_tag_values(data)
+        if values:
+            tags[tid] = values
+
+    for jar in _iter_pack_jars(pack_root):
+        if len(tags) >= max_tags:
+            break
+        try:
+            zf = zipfile.ZipFile(jar, "r")
+        except Exception:
+            continue
+        with zf:
+            for name in zf.namelist():
+                if not name.endswith(".json") or not name.replace("\\", "/").startswith("data/"):
+                    continue
+                norm = name.replace("\\", "/")
+                if "/tags/" not in norm:
+                    continue
+                try:
+                    data = json.loads(zf.read(name).decode("utf-8", errors="replace"))
+                except Exception:
+                    continue
+                if isinstance(data, dict):
+                    handle_tag(norm, data)
+
+    for extra in (pack_root / "kubejs" / "data", pack_root / "datapacks"):
+        if not extra.exists() or len(tags) >= max_tags:
+            continue
+        for path in extra.rglob("*.json"):
+            if len(tags) >= max_tags:
+                break
+            norm = path.as_posix()
+            if "/tags/" not in norm:
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            if isinstance(data, dict):
+                handle_tag("data/" + path.relative_to(extra).as_posix(), data)
+
+    return tags
+
+
+def _flatten_tag_members(
+    tag_id: str,
+    tags: dict[str, list[str]],
+    *,
+    limit: int = 24,
+    depth: int = 0,
+    seen: set[str] | None = None,
+) -> list[str]:
+    """Resolve tag → concrete item ids (follow nested #tags lightly)."""
+    if seen is None:
+        seen = set()
+    if tag_id in seen or depth > 4:
+        return []
+    seen.add(tag_id)
+    out: list[str] = []
+    for mem in tags.get(tag_id) or []:
+        if len(out) >= limit:
+            break
+        if mem.startswith("#"):
+            for nested in _flatten_tag_members(mem, tags, limit=limit - len(out), depth=depth + 1, seen=seen):
+                if nested not in out:
+                    out.append(nested)
+                if len(out) >= limit:
+                    break
+        elif ":" in mem and mem not in out:
+            out.append(mem)
+    return out
+
+
+def attach_tag_members(
+    recipes: list[dict[str, Any]],
+    tags: dict[str, list[str]],
+) -> None:
+    """Annotate recipes in-place with tag_members for UI (icon + optional list)."""
+    for r in recipes:
+        needed: list[str] = []
+        for ing in r.get("ingredients") or []:
+            if isinstance(ing, str) and ing.startswith("#"):
+                needed.append(ing)
+        for slot in r.get("slots") or []:
+            if isinstance(slot, str) and slot.startswith("#") and slot not in needed:
+                needed.append(slot)
+        for field in ("input", "template", "base", "addition"):
+            v = r.get(field)
+            if isinstance(v, str) and v.startswith("#") and v not in needed:
+                needed.append(v)
+        if not needed:
+            continue
+        members: dict[str, list[str]] = {}
+        for tid in needed:
+            flat = _flatten_tag_members(tid, tags)
+            if flat:
+                members[tid] = flat
+        if members:
+            r["tag_members"] = members
+
+
 def collect_recipe_and_loot(
     pack_root: Path,
     max_recipes: int = 25000,
@@ -347,7 +538,40 @@ def collect_recipe_and_loot(
             elif "/loot_tables/" in norm:
                 handle_loot("data/" + path.relative_to(extra).as_posix(), data)
 
+    # Attach tag members for recipe UI (icon + optional member links)
+    try:
+        tags = collect_item_tags(pack_root)
+        attach_tag_members(recipes, tags)
+    except Exception:
+        pass
+
     return recipes, loots
+
+
+def _slim_recipe_edge(r: dict[str, Any]) -> dict[str, Any]:
+    slim: dict[str, Any] = {
+        "recipe_id": r["recipe_id"],
+        "type": r["type"],
+        "results": r["results"],
+        "ingredients": r["ingredients"][:24],
+        "pattern": r.get("pattern"),
+        "key": r.get("key"),
+    }
+    if r.get("slots"):
+        slim["slots"] = r["slots"][:9]
+    if r.get("input"):
+        slim["input"] = r["input"]
+    for field in ("template", "base", "addition"):
+        if r.get(field):
+            slim[field] = r[field]
+    tm = r.get("tag_members")
+    if isinstance(tm, dict) and tm:
+        slim["tag_members"] = {
+            str(k): [str(x) for x in (v or [])[:24]]
+            for k, v in list(tm.items())[:16]
+            if isinstance(v, list)
+        }
+    return slim
 
 
 def invert_recipe_graph(recipes: list[dict[str, Any]]) -> tuple[dict[str, list], dict[str, list]]:
@@ -355,24 +579,20 @@ def invert_recipe_graph(recipes: list[dict[str, Any]]) -> tuple[dict[str, list],
     as_output: dict[str, list] = defaultdict(list)
     as_input: dict[str, list] = defaultdict(list)
     for r in recipes:
-        slim: dict[str, Any] = {
-            "recipe_id": r["recipe_id"],
-            "type": r["type"],
-            "results": r["results"],
-            "ingredients": r["ingredients"][:24],
-            "pattern": r.get("pattern"),
-            "key": r.get("key"),
-        }
-        if r.get("slots"):
-            slim["slots"] = r["slots"][:9]
-        if r.get("input"):
-            slim["input"] = r["input"]
+        slim = _slim_recipe_edge(r)
         for res in r["results"]:
             as_output[res["item"]].append(slim)
+        linked: set[str] = set()
         for ing in r["ingredients"]:
             if ing.startswith("#"):
+                for mem in (r.get("tag_members") or {}).get(ing) or []:
+                    if not mem.startswith("#") and mem not in linked:
+                        linked.add(mem)
+                        as_input[mem].append(slim)
                 continue
-            as_input[ing].append(slim)
+            if ing not in linked:
+                linked.add(ing)
+                as_input[ing].append(slim)
     return as_output, as_input
 
 

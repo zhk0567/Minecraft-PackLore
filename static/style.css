@@ -932,6 +932,9 @@ button.mc-slot:hover {
   color: #fff;
   font-weight: 700;
 }
+.mc-slot-tag {
+  position: relative;
+}
 .mc-slot-tag .mc-tag-chip {
   display: block;
   max-width: 34px;
@@ -943,6 +946,41 @@ button.mc-slot:hover {
   color: #fff8dc;
   background: #5a4632;
   padding: 0.1rem 0.12rem;
+}
+.mc-tag-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 0.48rem;
+  line-height: 1;
+  font-weight: 800;
+  color: #fff8dc;
+  background: #5a4632;
+  padding: 0.08rem 0.12rem;
+  pointer-events: none;
+}
+.mc-mat-tag-block {
+  display: inline;
+}
+.mc-mat-members {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.mc-smithing {
+  display: flex;
+  gap: 0.35rem;
+  align-items: flex-end;
+}
+.mc-smith-slot {
+  display: grid;
+  justify-items: center;
+  gap: 0.12rem;
+}
+.mc-slot-cap {
+  font-size: 0.62rem;
+  color: #444;
+  line-height: 1;
+  user-select: none;
 }
 .mc-count {
   position: absolute;

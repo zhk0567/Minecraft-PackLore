@@ -285,6 +285,7 @@ body.route-home .mw-catgrid { align-content: start; }
   width: 28px;
   height: 28px;
 }
+.mc-slot-tag { position: relative; }
 .mc-slot-tag .mc-tag-chip {
   display: block;
   max-width: 30px;
@@ -297,6 +298,20 @@ body.route-home .mw-catgrid { align-content: start; }
   background: #5a4632;
   padding: 0.08rem;
 }
+.mc-tag-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 0.45rem;
+  line-height: 1;
+  font-weight: 800;
+  color: #fff8dc;
+  background: #5a4632;
+  padding: 0.06rem 0.1rem;
+  pointer-events: none;
+}
+.mc-mat-tag-block { display: inline; }
+.mc-mat-members { color: var(--muted); font-size: 0.76rem; }
 .mc-count {
   position: absolute;
   right: 1px;
@@ -325,6 +340,14 @@ body.route-home .mw-catgrid { align-content: start; }
 }
 .mc-fuel { font-size: 0.75rem; opacity: 0.85; }
 .mc-simple-ins { display: flex; gap: 0.2rem; align-items: center; }
+.mc-smithing { display: flex; gap: 0.28rem; align-items: flex-end; }
+.mc-smith-slot { display: grid; justify-items: center; gap: 0.1rem; }
+.mc-slot-cap { font-size: 0.58rem; color: #444; line-height: 1; user-select: none; }
+.mc-slot-fallback {
+  font-size: 0.58rem;
+  color: #fff;
+  font-weight: 700;
+}
 .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .chip { color: var(--link); font-size: 0.8rem; text-decoration: underline; }
 .entry-layout { display: grid; gap: 0.75rem; }

@@ -107,6 +107,17 @@ def _slim_recipe(recipe: Any) -> dict[str, Any]:
         slim["slots"] = [str(x) for x in slots[:9]]
     if isinstance(recipe.get("input"), str) and recipe["input"]:
         slim["input"] = recipe["input"]
+    for field in ("template", "base", "addition"):
+        val = recipe.get(field)
+        if isinstance(val, str) and val:
+            slim[field] = val
+    tm = recipe.get("tag_members")
+    if isinstance(tm, dict) and tm:
+        slim["tag_members"] = {
+            str(k): [str(x) for x in (v or [])[:24]]
+            for k, v in list(tm.items())[:16]
+            if isinstance(v, list)
+        }
     return slim
 
 

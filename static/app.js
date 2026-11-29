@@ -26,17 +26,41 @@ const TAB_LABEL = {
   misc: "杂项",
 };
 const RECIPE_TYPE_LABEL = {
-  "minecraft:crafting_shaped": "有序合成",
-  "minecraft:crafting_shapeless": "无序合成",
-  "minecraft:smelting": "烧炼",
-  "minecraft:blasting": "高炉烧炼",
-  "minecraft:smoking": "烟熏",
-  "minecraft:campfire_cooking": "营火烹饪",
-  "minecraft:stonecutting": "切石",
-  "minecraft:smithing": "锻造",
-  "minecraft:smithing_transform": "锻造升级",
-  "minecraft:smithing_trim": "锻造纹饰",
+  "minecraft:crafting_shaped": "工作台 · 有序合成",
+  "minecraft:crafting_shapeless": "工作台 · 无序合成",
+  "minecraft:smelting": "熔炉",
+  "minecraft:blasting": "高炉",
+  "minecraft:smoking": "烟熏炉",
+  "minecraft:campfire_cooking": "营火",
+  "minecraft:stonecutting": "切石机",
+  "minecraft:smithing": "锻造台",
+  "minecraft:smithing_transform": "锻造台 · 升级",
+  "minecraft:smithing_trim": "锻造台 · 纹饰",
+  "minecraft:brewing": "酿造台",
+  "farmersdelight:cooking": "厨锅",
+  "farmersdelight:cutting": "砧板",
+  "create:crushing": "粉碎轮",
+  "create:milling": "碾磨机",
+  "create:mixing": "搅拌机",
+  "create:cutting": "机械锯",
+  "create:pressing": "冲压机",
+  "travelersbackpack:backpack_shaped": "旅行背包 · 有序",
+  "travelersbackpack:backpack_upgrade": "旅行背包 · 升级",
 };
+const RECIPE_TYPE_FALLBACK = [
+  [/smithing/i, "锻造台"],
+  [/stonecutting|cutting/i, "切石 / 切割"],
+  [/smelting|furnace/i, "熔炉"],
+  [/blasting/i, "高炉"],
+  [/smoking/i, "烟熏炉"],
+  [/campfire/i, "营火"],
+  [/brewing/i, "酿造台"],
+  [/cooking|pot|stove|kettle|roaster/i, "烹饪器具"],
+  [/milling|crushing|mixing|pressing/i, "加工机器"],
+  [/crafting_shaped|shaped/i, "工作台 · 有序合成"],
+  [/crafting_shapeless|shapeless/i, "工作台 · 无序合成"],
+  [/crafting/i, "工作台"],
+];
 const EXAMPLES = ["鞘翅", "下界要塞", "机制修改", "蜜蜂世界", "BOSS"];
 const BROWSE_PAGE = 48;
 const TAB_PAGE = 72;
@@ -69,7 +93,14 @@ function tabLabel(tab) {
 }
 function recipeTypeLabel(type) {
   if (!type) return "配方";
-  return RECIPE_TYPE_LABEL[type] || String(type).split(":").pop()?.replaceAll("_", " ") || "配方";
+  const exact = RECIPE_TYPE_LABEL[type];
+  if (exact) return exact;
+  const raw = String(type);
+  for (const [re, label] of RECIPE_TYPE_FALLBACK) {
+    if (re.test(raw)) return label;
+  }
+  const leaf = raw.split(":").pop()?.replaceAll("_", " ") || "配方";
+  return leaf;
 }
 function renderMarkdownLite(text) {
   const lines = String(text || "").split(/\n/);
@@ -216,6 +247,12 @@ function itemIdLabel(id) {
   }
   return s.split(":")[1]?.replaceAll("_", " ") || s;
 }
+function tagMembersOf(r, tagId) {
+  const map = r?.tag_members;
+  if (!map || typeof map !== "object") return [];
+  const list = map[tagId];
+  return Array.isArray(list) ? list.filter((x) => typeof x === "string" && x && !x.startsWith("#")) : [];
+}
 function inferRecipeKey(pattern, ingredients) {
   if (pattern?.length && ingredients?.length) {
     const chars = [];
@@ -241,40 +278,69 @@ function recipeIconSrc(id) {
   if (!id || String(id).startsWith("#")) return "";
   return `/api/icon?id=${encodeURIComponent(id)}`;
 }
-function craftSlotHtml(id, count) {
+function craftSlotHtml(id, count, opts = {}) {
   if (!id) return `<div class="mc-slot" aria-hidden="true"></div>`;
+  const recipe = opts.recipe || null;
   const isTag = String(id).startsWith("#");
-  const label = itemIdLabel(id);
   const countHtml = count && count > 1 ? `<span class="mc-count">${count}</span>` : "";
   if (isTag) {
-    return `<div class="mc-slot mc-slot-tag" title="${escapeHtml(id)}"><span class="mc-tag-chip">#${escapeHtml(label)}</span>${countHtml}</div>`;
+    const members = tagMembersOf(recipe, id);
+    const iconId = members[0] || null;
+    const tagName = itemIdLabel(id);
+    const title = `标签（任选其一）：${tagName}${members.length ? ` · ${members.slice(0, 6).map(itemIdLabel).join("、")}` : ""}`;
+    const src = iconId ? recipeIconSrc(iconId) : "";
+    return `<div class="mc-slot mc-slot-tag" title="${escapeHtml(title)}">
+      ${src ? `<img src="${escapeHtml(src)}" alt="" width="32" height="32" loading="lazy" decoding="async" />` : `<span class="mc-slot-fallback">标</span>`}
+      <span class="mc-tag-badge">标签</span>
+      ${countHtml}
+    </div>`;
   }
+  const label = itemIdLabel(id);
   const src = recipeIconSrc(id);
   return `<button type="button" class="mc-slot wiki-jump" data-id="${escapeHtml(id)}" title="${escapeHtml(label)}">
     ${src ? `<img src="${escapeHtml(src)}" alt="" width="32" height="32" loading="lazy" decoding="async" />` : `<span class="mc-slot-fallback">${escapeHtml((label || "?").slice(0, 2))}</span>`}
     ${countHtml}
   </button>`;
 }
-function materialListHtml(ids) {
+function materialListHtml(ids, recipe) {
   const list = (ids || []).slice(0, 12);
   if (!list.length) return `<span class="muted">—</span>`;
   return list
     .map((id) => {
       if (String(id).startsWith("#")) {
-        return `<span class="mc-mat-tag" title="${escapeHtml(id)}">#${escapeHtml(itemIdLabel(id))}</span>`;
+        const members = tagMembersOf(recipe, id);
+        const tagName = itemIdLabel(id);
+        const head = `<span class="mc-mat-tag" title="${escapeHtml(id)}">标签 · ${escapeHtml(tagName)}（任选其一）</span>`;
+        if (!members.length) return head;
+        const links = members.slice(0, 8).map((mid) =>
+          `<button type="button" class="entry-link wiki-jump" data-id="${escapeHtml(mid)}">${escapeHtml(itemIdLabel(mid))}</button>`
+        ).join('<span class="mc-mat-sep">/</span>');
+        return `<span class="mc-mat-tag-block">${head}<span class="mc-mat-members">：${links}${members.length > 8 ? "…" : ""}</span></span>`;
       }
       return `<button type="button" class="entry-link wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(itemIdLabel(id))}</button>`;
     })
     .join('<span class="mc-mat-sep">、</span>');
 }
+function recipeKind(type) {
+  const t = String(type || "");
+  if (/smithing/i.test(t)) return "smithing";
+  if (/smelting|blasting|smoking|campfire_cooking/i.test(t)) return "cooking";
+  if (/stonecutting/i.test(t)) return "stonecutting";
+  if (/brewing/i.test(t)) return "brewing";
+  // IMPORTANT: do not use /craft/i — it matches the substring inside "minecraft:"
+  if (/crafting_shaped|backpack_shaped|tagless_shaped/i.test(t)) return "shaped";
+  if (/crafting_shapeless|shapeless/i.test(t)) return "shapeless";
+  if (/crafting/i.test(t)) return "crafting";
+  if (/cutting|milling|crushing|mixing|pressing|cooking|pot|stove|kettle/i.test(t)) return "machine";
+  return "other";
+}
 function craftingGridSlots(r) {
-  const type = String(r.type || "");
+  const kind = recipeKind(r.type);
+  if (kind !== "shaped" && kind !== "shapeless" && kind !== "crafting") return null;
   const ings = r.ingredients || [];
   const pattern = Array.isArray(r.pattern) ? r.pattern : null;
-  const key = (r.key && typeof r.key === "object" ? r.key : null) || inferRecipeKey(pattern, ings);
-  const isShaped = /crafting_shaped|backpack_shaped/i.test(type) || (pattern && key);
-  const isShapeless = /crafting_shapeless/i.test(type) || (!isShaped && (r.slots || ings).length && /craft/i.test(type));
-  if (isShaped && pattern && key) {
+  const key = (r.key && typeof r.key === "object" && r.key ? r.key : null) || inferRecipeKey(pattern, ings);
+  if ((kind === "shaped" || (pattern && key)) && pattern && key) {
     const rows = [];
     for (let y = 0; y < 3; y++) {
       const row = String(pattern[y] || "").padEnd(3, " ");
@@ -285,7 +351,7 @@ function craftingGridSlots(r) {
     }
     return rows;
   }
-  if (isShapeless || r.slots) {
+  if (kind === "shapeless" || kind === "crafting" || r.slots) {
     const slots = (r.slots || ings).slice(0, 9);
     const grid = Array(9).fill(null);
     slots.forEach((id, i) => {
@@ -295,45 +361,77 @@ function craftingGridSlots(r) {
   }
   return null;
 }
-function isCookingRecipe(type) {
-  return /smelting|blasting|smoking|campfire_cooking/i.test(String(type || ""));
-}
-function isStonecutting(type) {
-  return /stonecutting/i.test(String(type || ""));
-}
-function isSmithing(type) {
-  return /smithing/i.test(String(type || ""));
+function smithingSlots(r) {
+  const template = r.template || null;
+  const base = r.base || null;
+  const addition = r.addition || null;
+  if (template || base || addition) return { template, base, addition };
+  const ings = r.ingredients || [];
+  // Prefer new order template/base/addition; fall back to legacy base/addition/template
+  if (ings.length >= 3 && /template|upgrade/i.test(String(ings[0]))) {
+    return { template: ings[0], base: ings[1], addition: ings[2] };
+  }
+  if (ings.length >= 3 && /template|upgrade/i.test(String(ings[2]))) {
+    return { template: ings[2], base: ings[0], addition: ings[1] };
+  }
+  return { template: ings[0] || null, base: ings[1] || null, addition: ings[2] || null };
 }
 function recipeVisualHtml(r) {
   const result = (r.results || [])[0];
   const resultId = result?.item;
   const resultCount = result?.count || 1;
+  const kind = recipeKind(r.type);
+  const slotOpts = { recipe: r };
+
+  if (kind === "smithing") {
+    const s = smithingSlots(r);
+    return `<div class="mc-craft mc-craft-smithing">
+      <div class="mc-smithing" title="锻造台：模板 + 基底 + 附加">
+        <div class="mc-smith-slot">${craftSlotHtml(s.template, 1, slotOpts)}<span class="mc-slot-cap">模板</span></div>
+        <div class="mc-smith-slot">${craftSlotHtml(s.base, 1, slotOpts)}<span class="mc-slot-cap">基底</span></div>
+        <div class="mc-smith-slot">${craftSlotHtml(s.addition, 1, slotOpts)}<span class="mc-slot-cap">附加</span></div>
+      </div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount, slotOpts)}</div>
+    </div>`;
+  }
+  if (kind === "cooking") {
+    const input = r.input || (r.ingredients || [])[0] || null;
+    const fuelHint = /campfire/i.test(String(r.type || "")) ? "营火" : (/blasting/i.test(String(r.type || "")) ? "高炉" : (/smoking/i.test(String(r.type || "")) ? "烟熏" : "燃料"));
+    return `<div class="mc-craft mc-craft-furnace">
+      <div class="mc-furnace">
+        ${craftSlotHtml(input, 1, slotOpts)}
+        <div class="mc-fuel" title="${escapeHtml(fuelHint)}">🔥</div>
+      </div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount, slotOpts)}</div>
+    </div>`;
+  }
+  if (kind === "stonecutting" || kind === "brewing") {
+    const input = r.input || (r.ingredients || [])[0] || null;
+    const extra = kind === "brewing" ? (r.ingredients || []).slice(1, 3) : [];
+    return `<div class="mc-craft mc-craft-simple">
+      <div class="mc-simple-ins">${craftSlotHtml(input, 1, slotOpts)}${extra.map((id) => craftSlotHtml(id, 1, slotOpts)).join("")}</div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount, slotOpts)}</div>
+    </div>`;
+  }
+
   const grid = craftingGridSlots(r);
   if (grid) {
-    const slots = grid.map((id) => craftSlotHtml(id)).join("");
+    const slots = grid.map((id) => craftSlotHtml(id, 1, slotOpts)).join("");
     return `<div class="mc-craft">
       <div class="mc-grid">${slots}</div>
       <div class="mc-arrow" aria-hidden="true">→</div>
-      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount, slotOpts)}</div>
     </div>`;
   }
-  if (isCookingRecipe(r.type)) {
-    const input = r.input || (r.ingredients || [])[0] || null;
-    return `<div class="mc-craft mc-craft-furnace">
-      <div class="mc-furnace">
-        ${craftSlotHtml(input)}
-        <div class="mc-fuel" title="燃料">🔥</div>
-      </div>
-      <div class="mc-arrow" aria-hidden="true">→</div>
-      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
-    </div>`;
-  }
-  if (isStonecutting(r.type) || isSmithing(r.type)) {
-    const inputs = (r.ingredients || []).slice(0, 3);
+  if (kind === "machine" || (r.ingredients || []).length) {
+    const inputs = (r.ingredients || []).slice(0, 4);
     return `<div class="mc-craft mc-craft-simple">
-      <div class="mc-simple-ins">${inputs.map((id) => craftSlotHtml(id)).join("") || craftSlotHtml(null)}</div>
+      <div class="mc-simple-ins">${inputs.map((id) => craftSlotHtml(id, 1, slotOpts)).join("") || craftSlotHtml(null)}</div>
       <div class="mc-arrow" aria-hidden="true">→</div>
-      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount, slotOpts)}</div>
     </div>`;
   }
   return "";
@@ -344,9 +442,9 @@ function recipeHtml(r) {
   if (visual) {
     return `<article class="mc-recipe">
       <table class="mc-recipe-table">
-        <thead><tr><th>材料</th><th>合成配方 · ${escapeHtml(typeName)}</th></tr></thead>
+        <thead><tr><th>材料</th><th>配方 · ${escapeHtml(typeName)}</th></tr></thead>
         <tbody><tr>
-          <td class="mc-mats">${materialListHtml(r.ingredients)}</td>
+          <td class="mc-mats">${materialListHtml(r.ingredients, r)}</td>
           <td class="mc-viz">${visual}</td>
         </tr></tbody>
       </table>
@@ -355,7 +453,7 @@ function recipeHtml(r) {
   const outs = (r.results || [])
     .map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.item)}">${escapeHtml(itemIdLabel(x.item))} ×${x.count || 1}</button>`)
     .join(" ");
-  const ings = materialListHtml(r.ingredients);
+  const ings = materialListHtml(r.ingredients, r);
   return `<article class="entry-card"><h3>${escapeHtml(typeName)}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
 }
 function infoboxRows(rows) {
