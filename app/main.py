@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -15,12 +17,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db import connect
+from app.icons import icon_url, resolve_icon
+from app.llm_settings import (
+    active_llm,
+    list_ollama_models,
+    load_settings,
+    llm_ready,
+    save_settings,
+)
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
-from config import DB_PATH, HOST, PORT
+from config import DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
 
-app = FastAPI(title="Minecraft PackLore", version="0.1.0")
+app = FastAPI(title="Minecraft PackLore", version="0.2.0")
 STATIC = ROOT / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
@@ -34,6 +44,36 @@ def _conn():
     return connect(DB_PATH)
 
 
+def _enrich_items(items: list[dict[str, str]]) -> list[dict[str, Any]]:
+    out = []
+    for it in items:
+        row = dict(it)
+        row["icon"] = icon_url(it["item_id"])
+        out.append(row)
+    return out
+
+
+def _enrich_hits(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for h in hits:
+        refs = h.get("refs") or {}
+        items = refs.get("items") or []
+        if isinstance(items, list) and items:
+            h["item_chips"] = [
+                {"item_id": iid, "icon": icon_url(iid)} for iid in items[:12] if isinstance(iid, str)
+            ]
+        else:
+            # try pull item ids from text
+            import re
+
+            found = re.findall(r"\b([a-z0-9_.\-]+:[a-z0-9_./\-]+)\b", h.get("text") or "")
+            uniq = []
+            for x in found:
+                if x not in uniq:
+                    uniq.append(x)
+            h["item_chips"] = [{"item_id": iid, "icon": icon_url(iid)} for iid in uniq[:8]]
+    return hits
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
@@ -42,12 +82,79 @@ def index():
 @app.get("/api/health")
 def health():
     ok = DB_PATH.exists()
-    info: dict[str, Any] = {"db_exists": ok, "db_path": str(DB_PATH)}
+    cfg = active_llm()
+    info: dict[str, Any] = {
+        "db_exists": ok,
+        "db_path": str(DB_PATH),
+        "pack_root": str(PACK_ROOT) if str(PACK_ROOT) else None,
+        "icons_ready": bool(str(PACK_ROOT)),
+        "llm": {
+            "provider": cfg["provider"],
+            "model": cfg["model"],
+            "ready": llm_ready(cfg),
+            "base_url": cfg["base_url"],
+        },
+    }
     if ok:
         conn = connect(DB_PATH)
         info["stats"] = stats(conn)
         conn.close()
     return info
+
+
+@app.get("/api/llm/settings")
+def api_llm_settings():
+    s = load_settings()
+    # 脱敏：只回传是否已配置 key
+    deepseek = dict(s.get("deepseek") or {})
+    has_key = bool(deepseek.get("api_key"))
+    deepseek["api_key"] = "" if not has_key else "********"
+    deepseek["has_api_key"] = has_key
+    return {
+        "provider": s.get("provider"),
+        "ollama": s.get("ollama"),
+        "deepseek": deepseek,
+        "active": active_llm(s),
+        "ready": llm_ready(active_llm(s)),
+    }
+
+
+class LlmSettingsBody(BaseModel):
+    provider: str | None = None
+    ollama: dict[str, Any] | None = None
+    deepseek: dict[str, Any] | None = None
+
+
+@app.post("/api/llm/settings")
+def api_llm_settings_save(body: LlmSettingsBody):
+    cur = load_settings()
+    out = dict(cur)
+    if body.provider:
+        if body.provider not in ("ollama", "deepseek"):
+            raise HTTPException(400, detail="provider 只能是 ollama 或 deepseek")
+        out["provider"] = body.provider
+    if body.ollama:
+        block = dict(out.get("ollama") or {})
+        block.update(body.ollama)
+        out["ollama"] = block
+    if body.deepseek:
+        block = dict(out.get("deepseek") or {})
+        for k, v in body.deepseek.items():
+            if k == "api_key" and v == "********":
+                continue
+            block[k] = v
+        out["deepseek"] = block
+    save_settings(out)
+    return {"ok": True, "settings": api_llm_settings()}
+
+
+@app.get("/api/llm/ollama/models")
+async def api_ollama_models():
+    try:
+        models = await list_ollama_models()
+        return {"ok": True, "models": models}
+    except Exception as e:
+        return {"ok": False, "models": [], "error": str(e)}
 
 
 @app.get("/api/stats")
@@ -64,7 +171,8 @@ def api_search(q: str, limit: int = 10, source: str | None = None):
     conn = _conn()
     try:
         sources = [s.strip() for s in source.split(",")] if source else None
-        return {"query": q, "hits": search_docs(conn, q, limit=limit, sources=sources)}
+        hits = search_docs(conn, q, limit=limit, sources=sources)
+        return {"query": q, "hits": _enrich_hits(hits)}
     finally:
         conn.close()
 
@@ -73,9 +181,88 @@ def api_search(q: str, limit: int = 10, source: str | None = None):
 def api_items(q: str, limit: int = 20):
     conn = _conn()
     try:
-        return {"query": q, "items": lookup_item(conn, q, limit=limit)}
+        return {"query": q, "items": _enrich_items(lookup_item(conn, q, limit=limit))}
     finally:
         conn.close()
+
+
+@app.get("/api/icon")
+def api_icon(id: str = Query(..., min_length=3)):
+    data = resolve_icon(id)
+    if not data:
+        # 1x1 transparent PNG
+        transparent = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+            b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        return Response(transparent, media_type="image/png", headers={"Cache-Control": "public, max-age=60"})
+    body, ctype = data
+    return Response(body, media_type=ctype, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/quests/overview")
+def api_quests_overview():
+    """从已索引的任务章节文档汇总分组卡片。"""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT doc_id, title, text, refs_json FROM documents
+            WHERE source='ftbquests' AND kind='quest_chapter'
+            ORDER BY title
+            """
+        ).fetchall()
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            refs = json.loads(r["refs_json"] or "{}")
+            g = refs.get("group") or "未分组"
+            groups.setdefault(g, []).append(
+                {
+                    "doc_id": r["doc_id"],
+                    "title": refs.get("chapter") or r["title"],
+                    "preview": (r["text"] or "")[:180],
+                }
+            )
+        cards = [
+            {
+                "group": g,
+                "count": len(chs),
+                "chapters": chs[:12],
+                "icon": _group_emoji(g),
+            }
+            for g, chs in groups.items()
+        ]
+        cards.sort(key=lambda x: (-x["count"], x["group"]))
+        return {"groups": cards}
+    finally:
+        conn.close()
+
+
+def _group_emoji(g: str) -> str:
+    mapping = [
+        ("机制", "⚙️"),
+        ("快捷键", "⌨️"),
+        ("Wiki", "📖"),
+        ("旅途", "🗺️"),
+        ("商店", "🏪"),
+        ("以物易物", "🏪"),
+        ("载具", "🚚"),
+        ("饮食", "🍲"),
+        ("酿造", "🧪"),
+        ("建筑", "🏡"),
+        ("装饰", "🎨"),
+        ("装备", "⚔️"),
+        ("职业", "🛡️"),
+        ("BOSS", "🐉"),
+        ("维度", "🌌"),
+        ("成就", "🏆"),
+        ("鸣谢", "🙏"),
+    ]
+    for k, e in mapping:
+        if k in g:
+            return e
+    return "📌"
 
 
 class AskBody(BaseModel):
@@ -88,7 +275,10 @@ class AskBody(BaseModel):
 async def api_ask(body: AskBody):
     conn = _conn()
     try:
-        return await answer_question(conn, body.question, sources=body.sources, limit=body.limit)
+        data = await answer_question(conn, body.question, sources=body.sources, limit=body.limit)
+        data["hits"] = _enrich_hits(data.get("hits") or [])
+        data["items"] = _enrich_items(data.get("items") or [])
+        return data
     finally:
         conn.close()
 
@@ -100,7 +290,6 @@ class CrashBody(BaseModel):
 @app.post("/api/crash/analyze")
 async def api_crash(body: CrashBody):
     analysis = analyze_crash_text(body.text)
-    # 用异常/描述再检索知识库
     conn = _conn()
     try:
         q = " ".join(
@@ -112,14 +301,17 @@ async def api_crash(body: CrashBody):
             ]
             if x
         )
-        hits = search_docs(conn, q or "crash", limit=6, sources=["crash", "config", "kubejs", "quest"])
+        hits = _enrich_hits(
+            search_docs(conn, q or "crash", limit=6, sources=["crash", "config", "kubejs", "ftbquests"])
+        )
         advice = await answer_question(
             conn,
             f"请根据崩溃信息协助排查：\n{analysis.get('exception')}\n{analysis.get('description')}\n"
             f"相关提示：{analysis.get('mixin_hints')}\n堆栈模组线索：{analysis.get('stack_mod_hints')}",
-            sources=["crash", "config", "kubejs", "ftbquests", "quest"],
+            sources=["crash", "config", "kubejs", "ftbquests"],
             limit=6,
         )
+        advice["hits"] = _enrich_hits(advice.get("hits") or [])
     finally:
         conn.close()
     return {"analysis": analysis, "related": hits, "advice": advice}

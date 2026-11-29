@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 import sqlite3
 
+from app.llm_settings import active_llm, llm_ready
 from app.search import lookup_item, search_docs
-from config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 
 
 SYSTEM_PROMPT = """你是 Minecraft PackLore：Minecraft 整合包本地知识助手（当前索引来自用户本机整合包数据）。
@@ -42,7 +42,6 @@ async def answer_question(
     limit: int = 8,
 ) -> dict[str, Any]:
     hits = search_docs(conn, question, limit=limit, sources=sources)
-    # 若问题像物品名，附加物品表命中
     items = lookup_item(conn, question, limit=8)
     item_note = ""
     if items:
@@ -56,42 +55,57 @@ async def answer_question(
             "hits": [],
             "items": [],
             "model": None,
+            "provider": None,
         }
 
     context = _format_context(hits)
     if item_note:
         context = item_note + "\n\n" + context
 
-    if not LLM_API_KEY:
-        # 无 API Key：返回检索摘要（仍可用）
+    cfg = active_llm()
+    if not llm_ready(cfg):
         bullets = []
         for h in hits[:5]:
             bullets.append(f"- **{h['title']}**\n\n{h['text'][:500]}")
         answer = (
-            "未配置 `UTOPIA_LLM_API_KEY`，以下为检索原文摘要（非模型生成）：\n\n"
+            "当前提供方为 DeepSeek，但尚未填写 API Key。"
+            "请在「AI 设置」中填入 Key，或切换到 Ollama。\n\n"
+            "以下为检索原文摘要（非模型生成）：\n\n"
             + "\n\n".join(bullets)
             + "\n\n引用：\n"
             + "\n".join(f"- {h['title']}" for h in hits)
         )
-        return {"answer": answer, "hits": hits, "items": items, "model": None}
+        return {
+            "answer": answer,
+            "hits": hits,
+            "items": items,
+            "model": None,
+            "provider": cfg["provider"],
+        }
 
     user_msg = f"用户问题：{question}\n\n【知识库检索结果】\n{context}"
     payload = {
-        "model": LLM_MODEL,
+        "model": cfg["model"],
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_msg},
         ],
         "temperature": 0.2,
     }
-    url = LLM_BASE_URL.rstrip("/") + "/v1/chat/completions"
-    async with httpx.AsyncClient(timeout=90.0) as client:
+    timeout = 180.0 if cfg["provider"] == "ollama" else 90.0
+    async with httpx.AsyncClient(timeout=timeout) as client:
         r = await client.post(
-            url,
-            headers={"Authorization": f"Bearer {LLM_API_KEY}"},
+            cfg["chat_url"],
+            headers={"Authorization": f"Bearer {cfg['api_key']}"},
             json=payload,
         )
         r.raise_for_status()
         data = r.json()
     answer = data["choices"][0]["message"]["content"]
-    return {"answer": answer, "hits": hits, "items": items, "model": LLM_MODEL}
+    return {
+        "answer": answer,
+        "hits": hits,
+        "items": items,
+        "model": cfg["model"],
+        "provider": cfg["provider"],
+    }

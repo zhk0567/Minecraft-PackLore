@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """Export pack knowledge to chunked JSON for Heybox offline mini-program.
 
-Production Heybox pages cannot open arbitrary network (`connect-src 'none'`),
-so all wiki content must be bundled under public/data/.
+Heybox CSP sets connect-src 'none' (fetch 会 Failed to fetch)，因此数据必须
+以 JSON 模块打进包：写入 src/data/（供 Vite import），并同步 public/data/。
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -221,11 +222,25 @@ def main() -> None:
     ap.add_argument(
         "--out",
         type=Path,
-        default=ROOT / "heybox-miniprogram" / "public" / "data",
+        default=ROOT / "heybox-miniprogram" / "src" / "data",
+        help="Primary output for Vite JSON imports (CSP-safe)",
+    )
+    ap.add_argument(
+        "--also-public",
+        action="store_true",
+        default=False,
+        help="Also mirror to heybox-miniprogram/public/data (通常不需要；运行时靠 HTML 内联)",
     )
     args = ap.parse_args()
     pack = args.pack if args.pack else require_pack_root()
     export(pack, args.out)
+    if args.also_public:
+        public = ROOT / "heybox-miniprogram" / "public" / "data"
+        if public.resolve() != args.out.resolve():
+            if public.exists():
+                shutil.rmtree(public)
+            shutil.copytree(args.out, public)
+            print("Mirrored to:", public)
 
 
 if __name__ == "__main__":

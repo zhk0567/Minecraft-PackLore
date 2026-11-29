@@ -15,12 +15,13 @@ PACK_ROOT = Path(
     or ""
 )
 
-LLM_BASE_URL = os.environ.get("PACKLORE_LLM_BASE_URL", "https://api.deepseek.com")
+# Legacy env fallbacks (preferred: UI / data/llm_settings.json via app.llm_settings)
+LLM_BASE_URL = os.environ.get("PACKLORE_LLM_BASE_URL", "http://127.0.0.1:11434")
 LLM_API_KEY = os.environ.get(
     "PACKLORE_LLM_API_KEY",
     os.environ.get("UTOPIA_LLM_API_KEY", os.environ.get("DEEPSEEK_API_KEY", "")),
 )
-LLM_MODEL = os.environ.get("PACKLORE_LLM_MODEL", "deepseek-chat")
+LLM_MODEL = os.environ.get("PACKLORE_LLM_MODEL", "qwen3:8b")
 
 HOST = os.environ.get("PACKLORE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PACKLORE_PORT", "8787"))

@@ -12,7 +12,8 @@ Repo: [zhk0567/Minecraft-PackLore](https://github.com/zhk0567/Minecraft-PackLore
 - **Phase 1**: Item/block lang names from jars + config text search  
 - **Phase 2**: Recipe & tag summaries from datapacks inside jars  
 - **Phase 3**: Crash-report / log helper + on-demand single-mod inspector  
-- **Heybox mini-program**: retrieval-only rich wiki browser (no AI chat; production CSP blocks page network)
+- **Desktop UI**: illustrated home, quest atlas, item cards with **live pixel icons** from your local jars, Markdown-ish answers, Enter-to-search  
+- **Heybox mini-program**: retrieval-only rich wiki browser with category art / prose layout (no AI chat; production CSP blocks page network)
 
 ## Quick start (desktop)
 
@@ -26,7 +27,7 @@ python -m app.main
 
 Open http://127.0.0.1:8787
 
-Optional LLM (desktop RAG only): set `PACKLORE_LLM_API_KEY` — see `.env.example`.
+**Desktop AI** (RAG ask tab): defaults to **local Ollama** (`qwen3:8b`). Switch to DeepSeek and paste an API key in the **AI 设置** tab (saved to `data/llm_settings.json`, gitignored). See `data/llm_settings.example.json` and `.env.example`.
 
 ## Legal
 

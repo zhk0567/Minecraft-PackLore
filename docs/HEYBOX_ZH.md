@@ -33,8 +33,11 @@
 
 ## 本地步骤（PowerShell）
 
+> 平台 CSP 为 `connect-src 'none'`，**禁止任何 fetch**（包括本地 JSON）。  
+> 导出后 Vite 会把 `src/data` **内联进 HTML**（`window.__PACKLORE_DATA__`），不要再用 `./data/*.json` 去请求。
+
 ```powershell
-# 1) 导出整合包知识到小程序 public/data
+# 1) 导出整合包知识到小程序 src/data
 Set-Location -LiteralPath "F:\commercial\杂\packlore"
 $env:PACKLORE_PACK_ROOT = "E:\游戏\MC\.minecraft\instances\乌托邦探险之旅-3.5.2\.minecraft"
 python ingest\export_heybox.py
@@ -45,8 +48,9 @@ npm install
 npx hb-sdk login
 npx hb-sdk remote bind 01a226a1-6a0c-75c9-888b-ca3c01438dab
 
-# 3) 本地调试（需登录+绑定）
+# 3) 本地调试（需登录+绑定）——请打开调试台地址，不要只开 5173
 npm run dev
+# 调试台：http://127.0.0.1:5174/?mini_url=http://127.0.0.1:5173/
 ```
 
 ### 白名单内测

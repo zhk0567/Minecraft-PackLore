@@ -13,11 +13,14 @@ data/*.db
 data/*.db-*
 data/exports/
 data/cache/
+data/llm_settings.json
 *.log
 
 # Heybox bundled pack text (generate locally via export_heybox.py)
 heybox-miniprogram/public/data/**
 !heybox-miniprogram/public/data/.gitkeep
+heybox-miniprogram/src/data/**
+!heybox-miniprogram/src/data/.gitkeep
 heybox-miniprogram/dist/
 heybox-miniprogram/node_modules/
 

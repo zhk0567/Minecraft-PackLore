@@ -1,0 +1,13 @@
+{
+  "provider": "ollama",
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434",
+    "model": "qwen3:8b",
+    "api_key": "ollama"
+  },
+  "deepseek": {
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "api_key": ""
+  }
+}
