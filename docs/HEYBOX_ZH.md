@@ -73,19 +73,25 @@ npm run deploy -- --release-note "离线Wiki：任务分组、搜索、物品交
 
 ## 导出了什么数据
 
-`python ingest/export_heybox.py` → `heybox-miniprogram/public/data/`：
+`python ingest/export_heybox.py` → `heybox-miniprogram/src/data/`（Vite 内联；也可 `--also-public`）：
 
 | 文件 | 内容 |
 |------|------|
-| `meta.json` | 统计 |
-| `catalog.json` | 任务分组、首页分类入口 |
-| `chapters/*.json` | 每章全文 + 任务长说明 + 物品 ID |
-| `quests_index.json` | 任务轻量索引 |
-| `search.json` | 客户端全文检索条目 |
-| `items.json` | 任务引用到的物品中文名 |
-| `kubejs.json` | 配方魔改脚本切片 |
+| `meta.json` | 统计 + `icons` / `icons_missing_hidden` |
+| `wiki_entries.json` | 全量词条（含无图标条目，供深链） |
+| `wiki_browse.json` / `wiki_search.json` | 浏览与搜索（已剔除无真实图标条目） |
+| `wiki_icons.json` | 物品贴图 base64 |
+| `missing_icons.json` | 剔除清单（id / title / reason / timestamp） |
 
-**注意**：导出内容含整合包文案，默认 **gitignore 不提交** `public/data` 大文件时可自行决定；公开 GitHub 的 PackLore 仓库请勿上传整包版权资产。小程序提审包是你本机构建产物，与开源仓库分离。
+仅补图标（可断点续跑）：`python ingest/rebuild_heybox_icons.py`（或 `ingest/patch_wiki_pix.py`）。
+
+### 无图标条目策略
+
+- 尽量解析 jar 贴图、模型 `layer0`/`particle`、变体父材料回退（如 `acacia_planks_attic_roof` → 金合欢木板贴图）。
+- 仍失败：从首页 / 浏览 / 普通搜索隐藏；`wiki_entries` 保留，`#/e/<kind>/<id>` 深链可用；精确 id 搜索仍可命中。
+- 记录见 `docs/MISSING_ICONS.md` 与本机 `data/wiki/missing_icons.json`。
+
+**注意**：导出内容含整合包文案，默认 **gitignore 不提交** `src/data` / `public/data` 大文件；公开 GitHub 的 PackLore 仓库请勿上传整包版权资产。小程序提审包是你本机构建产物，与开源仓库分离。
 
 ## 局限
 
