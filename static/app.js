@@ -33,9 +33,46 @@ function selectedSources() {
   return [...document.querySelectorAll('input[name="src"]:checked')].map((x) => x.value);
 }
 function switchTab(name) {
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab, .mw-top-link").forEach((b) => {
+    if (b.dataset.tab) b.classList.toggle("active", b.dataset.tab === name);
+  });
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${name}`));
   if (name === "settings" || name === "more") loadLlmSettings();
+}
+
+const CAT_TILES = [
+  { kind: "item", title: "物品", icon: "minecraft:diamond" },
+  { kind: "item", title: "方块", icon: "minecraft:grass_block" },
+  { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
+  { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
+  { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
+  { kind: "item", title: "合成", icon: "minecraft:crafting_table" },
+  { kind: "item", title: "烧炼", icon: "minecraft:furnace" },
+  { kind: "item", title: "附魔", icon: "minecraft:enchanting_table" },
+];
+
+function bootCatGrid() {
+  const grid = document.getElementById("cat-grid");
+  if (!grid) return;
+  grid.innerHTML = CAT_TILES.map(
+    (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}">
+      <img src="/api/icon?id=${encodeURIComponent(t.icon)}" alt="" width="48" height="48" />
+      <span>${escapeHtml(t.title)}</span>
+    </button>`
+  ).join("");
+  grid.querySelectorAll(".mw-cat").forEach((b) => {
+    b.onclick = () => {
+      wikiKind = b.dataset.kind || "";
+      document.getElementById("wiki-q").value = "";
+      runWikiSearch().catch(console.error);
+    };
+  });
+}
+
+function showWikiHome() {
+  document.getElementById("wiki-home").hidden = false;
+  document.getElementById("wiki-results").hidden = true;
+  document.getElementById("wiki-entry").hidden = true;
 }
 function setProviderUi(provider) {
   const isOllama = provider === "ollama";
@@ -113,39 +150,66 @@ function recipeHtml(r) {
   const ings = (r.ingredients || []).slice(0, 12).map((id) => String(id).startsWith("#") ? escapeHtml(id) : `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(id.split(":")[1] || id)}</button>`).join(" ");
   return `<div class="hit" style="grid-template-columns:1fr"><div><div class="meta">${escapeHtml(r.type || "")}</div><div>产出：${outs || "—"}</div><div>材料：${ings || "—"}</div></div></div>`;
 }
+function infoboxRows(rows) {
+  return rows
+    .filter((r) => r[1] != null && r[1] !== "")
+    .map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${v}</td></tr>`)
+    .join("");
+}
+
 async function openWikiEntry(id) {
+  switchTab("wiki");
+  const home = document.getElementById("wiki-home");
+  const results = document.getElementById("wiki-results");
   const box = document.getElementById("wiki-entry");
+  home.hidden = true;
+  results.hidden = true;
   box.hidden = false;
-  box.classList.remove("empty");
   box.innerHTML = `<p class="muted">加载词条…</p>`;
   try {
     const e = await fetchJSON(`/api/wiki/entry?id=${encodeURIComponent(id)}`);
-    let html = `<div style="display:flex;gap:.75rem;align-items:center;margin-bottom:.75rem">
-      ${e.icon || e.spawn_egg ? `<img src="${escapeHtml(e.icon || `/api/icon?id=${encodeURIComponent(e.spawn_egg)}`)}" width="48" height="48" style="image-rendering:pixelated" />` : ""}
-      <div><h2 style="margin:0;font-family:var(--display)">${escapeHtml(e.title)}</h2>
-      <div class="meta">${escapeHtml(e.kind)}</div></div></div>
-      <button type="button" class="primary" id="ask-about-entry">针对此词条提问</button>`;
+    const icon = e.icon || (e.spawn_egg ? `/api/icon?id=${encodeURIComponent(e.spawn_egg)}` : "");
+    const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" }[e.kind] || e.kind;
+    let ibox = `<div class="infobox"><div class="ibox-title">${escapeHtml(e.title)}</div>
+      ${icon ? `<div class="ibox-icon"><img src="${escapeHtml(icon)}" alt="" /></div>` : ""}
+      <table><tbody>${infoboxRows([
+        ["类型", escapeHtml(kindLabel)],
+        ["耐久", e.durability != null ? String(e.durability) : "知识库未收录"],
+        ["生成蛋", e.spawn_egg ? `<button type="button" class="wiki-jump" data-id="${escapeHtml(e.spawn_egg)}">${escapeHtml(e.spawn_egg)}</button>` : ""],
+      ])}</tbody></table></div>`;
+
+    let main = `<div class="mw-back"><button type="button" id="wiki-back">← 返回</button></div>
+      <h1 class="mw-h1">${escapeHtml(e.title)}</h1>
+      <p><button type="button" class="primary" id="ask-about-entry">针对此词条提问</button></p>`;
+
     if (e.kind === "item") {
-      html += `<h3>信息</h3><p>耐久度：${e.durability != null ? e.durability : "知识库未收录"}</p>`;
-      html += `<h3>获取 / 合成</h3>` + ((e.crafted_by || []).map(recipeHtml).join("") || `<p class="muted">未找到产出配方</p>`);
-      html += `<h3>用作材料</h3>` + ((e.used_in || []).map(recipeHtml).join("") || `<p class="muted">暂无</p>`);
+      main += `<h2 class="mw-h2">获取 / 合成</h2>` + ((e.crafted_by || []).map(recipeHtml).join("") || `<p class="muted">未找到以该物品为产出的配方。</p>`);
+      main += `<h2 class="mw-h2">用作材料</h2>` + ((e.used_in || []).map(recipeHtml).join("") || `<p class="muted">暂无。</p>`);
+      if (e.loot_tables?.length) main += `<h2 class="mw-h2">出现于战利品表</h2><p>${e.loot_tables.map((x) => escapeHtml(x)).join("、")}</p>`;
       if (e.lore?.length) {
-        html += `<h3>相关说明</h3>` + e.lore.slice(0, 4).map((s) => `<div class="body"><strong>${escapeHtml(s.title || "")}</strong><pre style="white-space:pre-wrap;font:inherit">${escapeHtml(s.text || "")}</pre></div>`).join("");
+        main += `<h2 class="mw-h2">相关说明</h2>` + e.lore.slice(0, 4).map((s) => `<p><strong>${escapeHtml(s.title || "")}</strong></p><p style="white-space:pre-wrap">${escapeHtml(s.text || "")}</p>`).join("");
       }
     } else if (e.kind === "mob") {
       const kv = e.lore_kv || {};
-      html += `<h3>信息</h3>` + (Object.keys(kv).length ? Object.entries(kv).map(([k, v]) => `<p><strong>${escapeHtml(k)}</strong>：${escapeHtml(v)}</p>`).join("") : `<p class="muted">暂无结构化属性</p>`);
-      if (e.loot_item_links?.length) html += `<h3>掉落</h3><div class="chip-row">` + e.loot_item_links.map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join("") + `</div>`;
+      main += `<h2 class="mw-h2">信息</h2>` + (Object.keys(kv).length ? Object.entries(kv).map(([k, v]) => `<p><strong>${escapeHtml(k)}</strong>：${escapeHtml(v)}</p>`).join("") : `<p class="muted">暂无结构化属性</p>`);
+      if (e.loot_item_links?.length) main += `<h2 class="mw-h2">掉落</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
     } else if (e.kind === "structure") {
-      html += `<h3>概述</h3><p>${escapeHtml(e.notes || "知识库未收录更多说明。")}</p>`;
-      if (e.mob_links?.length) html += `<h3>相关生物</h3><div class="chip-row">` + e.mob_links.map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join("") + `</div>`;
-      if (e.loot_item_links?.length) html += `<h3>战利品</h3><div class="chip-row">` + e.loot_item_links.map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join("") + `</div>`;
-      else html += `<p class="muted">战利品明细：知识库未收录</p>`;
+      main += `<h2 class="mw-h2">概述</h2><p>${escapeHtml(e.notes || "知识库未收录更多说明。")}</p>`;
+      if (e.mob_links?.length) main += `<h2 class="mw-h2">相关生物</h2><p>` + e.mob_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
+      if (e.loot_item_links?.length) main += `<h2 class="mw-h2">战利品</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
+      else main += `<p class="muted">战利品明细：知识库未收录</p>`;
     } else if (e.kind === "lore") {
-      html += `<div class="body" style="white-space:pre-wrap">${escapeHtml(e.text || "")}</div>`;
+      main += `<div style="white-space:pre-wrap">${escapeHtml(e.text || "")}</div>`;
     }
-    html += `<details style="margin-top:1rem"><summary>技术信息</summary><code>${escapeHtml(e.id)}</code></details>`;
-    box.innerHTML = html;
+    main += `<details class="advanced"><summary>技术信息</summary><code>${escapeHtml(e.id)}</code></details>`;
+
+    box.innerHTML = `<div class="mw-article-main">${main}</div>${ibox}`;
+    document.getElementById("wiki-back").onclick = () => {
+      box.hidden = true;
+      if ((document.getElementById("wiki-results").innerHTML || "").trim()) {
+        document.getElementById("wiki-results").hidden = false;
+      } else showWikiHome();
+    };
     document.getElementById("ask-about-entry").onclick = () => {
       setEntryContext(e.id, e.title);
       switchTab("ask");
@@ -156,28 +220,41 @@ async function openWikiEntry(id) {
     box.innerHTML = `<p>${escapeHtml(err.message || err)}</p>`;
   }
 }
+function paintResultList(el, hits) {
+  el.innerHTML = (hits || [])
+    .map(
+      (h) => `<button type="button" class="mw-result" data-open="${escapeHtml(h.id)}">
+        ${h.icon ? `<img class="pix" src="${escapeHtml(h.icon)}" width="32" height="32" alt="" />` : `<span></span>`}
+        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind)}</div></div>
+      </button>`
+    )
+    .join("") || `<p class="muted">无条目</p>`;
+  el.querySelectorAll("[data-open]").forEach((n) => {
+    n.onclick = () => openWikiEntry(n.dataset.open);
+  });
+}
+
 async function runWikiSearch() {
   const q = document.getElementById("wiki-q").value.trim();
   const el = document.getElementById("wiki-results");
+  const home = document.getElementById("wiki-home");
+  const entry = document.getElementById("wiki-entry");
+  if (!q && !wikiKind) {
+    showWikiHome();
+    return;
+  }
+  home.hidden = true;
+  entry.hidden = true;
+  el.hidden = false;
+  el.innerHTML = `<p class="muted">检索中…</p>`;
   if (!q) {
-    if (!wikiKind) { el.innerHTML = `<p class="muted">输入关键词，或点类型浏览。</p>`; return; }
     const data = await fetchJSON(`/api/wiki/browse?kind=${encodeURIComponent(wikiKind)}&limit=80`);
-    el.innerHTML = (data.entries || []).map((h) => `
-      <article class="hit" style="cursor:pointer" data-open="${escapeHtml(h.id)}">
-        <div class="hit-badge">${h.icon ? `<img src="${escapeHtml(h.icon)}" width="24" height="24" style="image-rendering:pixelated" />` : escapeHtml((h.kind || "?").slice(0, 1))}</div>
-        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind)}</div></div>
-      </article>`).join("") || `<p class="muted">无条目</p>`;
-    el.querySelectorAll("[data-open]").forEach((n) => { n.onclick = () => openWikiEntry(n.dataset.open); });
+    paintResultList(el, data.entries || []);
     return;
   }
   const kindQ = wikiKind ? `&kind=${encodeURIComponent(wikiKind)}` : "";
   const data = await fetchJSON(`/api/wiki/search?q=${encodeURIComponent(q)}&limit=40${kindQ}`);
-  el.innerHTML = (data.hits || []).map((h) => `
-    <article class="hit" style="cursor:pointer" data-open="${escapeHtml(h.id)}">
-      <div class="hit-badge">${h.icon ? `<img src="${escapeHtml(h.icon)}" width="24" height="24" style="image-rendering:pixelated" />` : escapeHtml((h.kind || "?").slice(0, 1))}</div>
-      <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind)}</div></div>
-    </article>`).join("") || `<p class="muted">无命中</p>`;
-  el.querySelectorAll("[data-open]").forEach((n) => { n.onclick = () => openWikiEntry(n.dataset.open); });
+  paintResultList(el, data.hits || []);
 }
 async function refreshStats() {
   const el = document.getElementById("stats");
@@ -187,15 +264,49 @@ async function refreshStats() {
     updateAskLlmHint(h);
     if (!h.db_exists) { el.innerHTML = `<span class="pill">知识库未构建</span>`; return; }
     const s = h.stats;
-    el.innerHTML = `
-      <span class="pill">文档 <strong>${s.total_docs}</strong></span>
-      <span class="pill">物品名 <strong>${s.items}</strong></span>
-      ${h.llm ? `<span class="pill">AI <strong>${escapeHtml(h.llm.provider)}/${escapeHtml(h.llm.model)}</strong></span>` : ""}`;
+    el.innerHTML = `文档 ${s.total_docs}<br>物品名 ${s.items}${h.llm ? `<br>AI ${escapeHtml(h.llm.provider)}/${escapeHtml(h.llm.model)}` : ""}`;
     built.textContent = s.meta?.built_at ? `索引 ${s.meta.built_at}` : "";
+    const hs = document.getElementById("wiki-home-stats");
+    if (hs) hs.textContent = `本地索引 ${s.total_docs} 篇文档 · ${s.items} 个物品名。`;
   } catch (e) { el.innerHTML = `<span class="pill">${escapeHtml(e.message || e)}</span>`; }
 }
 
-document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+document.querySelectorAll(".tab, .mw-top-link, .mw-logo").forEach((btn) => {
+  btn.addEventListener("click", (ev) => {
+    if (btn.dataset.tab) {
+      ev.preventDefault();
+      switchTab(btn.dataset.tab);
+      if (btn.dataset.tab === "wiki" && btn.classList.contains("mw-logo")) showWikiHome();
+    }
+  });
+});
+document.querySelectorAll(".mw-side-link").forEach((b) => {
+  b.addEventListener("click", () => {
+    if (b.dataset.tab) {
+      switchTab(b.dataset.tab);
+      if (b.dataset.more) {
+        document.querySelectorAll("#more-tabs .chip").forEach((x) => x.classList.toggle("active", x.dataset.more === b.dataset.more));
+        const crash = b.dataset.more === "crash";
+        document.getElementById("more-crash").classList.toggle("hidden", !crash);
+        document.getElementById("more-settings").classList.toggle("hidden", crash);
+        if (!crash) loadLlmSettings();
+      }
+      return;
+    }
+    if (b.dataset.kind) {
+      switchTab("wiki");
+      wikiKind = b.dataset.kind;
+      document.getElementById("wiki-q").value = "";
+      runWikiSearch().catch(console.error);
+    }
+  });
+});
+document.getElementById("header-search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  switchTab("wiki");
+  wikiKind = "";
+  runWikiSearch().catch(console.error);
+});
 document.getElementById("example-chips").innerHTML = EXAMPLES.map((x) => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join("");
 document.getElementById("example-chips").querySelectorAll(".chip").forEach((b) => {
   b.onclick = () => { document.getElementById("question").value = `${b.dataset.ex}相关内容有哪些？`; document.getElementById("btn-ask").click(); };
@@ -219,16 +330,6 @@ document.getElementById("btn-ask").addEventListener("click", async () => {
 });
 document.getElementById("question").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); document.getElementById("btn-ask").click(); }
-});
-document.getElementById("btn-wiki-search").onclick = () => runWikiSearch();
-document.getElementById("wiki-q").addEventListener("keydown", (e) => { if (e.key === "Enter") runWikiSearch(); });
-document.querySelectorAll("#wiki-kinds .chip").forEach((b) => {
-  b.onclick = () => {
-    document.querySelectorAll("#wiki-kinds .chip").forEach((x) => x.classList.remove("active"));
-    b.classList.add("active");
-    wikiKind = b.dataset.kind || "";
-    runWikiSearch().catch(console.error);
-  };
 });
 document.querySelectorAll("#more-tabs .chip").forEach((b) => {
   b.onclick = () => {
@@ -273,4 +374,5 @@ document.getElementById("btn-crash").onclick = async () => {
   } catch (e) { out.innerHTML = `<p>${escapeHtml(e.message || e)}</p>`; }
   finally { btn.disabled = false; }
 };
+bootCatGrid();
 refreshStats();

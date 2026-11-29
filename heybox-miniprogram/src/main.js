@@ -113,33 +113,36 @@ function nameOf(id) {
 function renderHome(view) {
   setTitle("PackLore Wiki");
   crumb([{ label: "首页" }]);
-  const browse = dataRoot().browse || {};
   const meta = dataRoot().meta?.stats || {};
   view.innerHTML = `
     <section class="hero">
-      <h2>本机数据百科</h2>
-      <p>物品 · 生物 · 结构 · 机制说明。数据来自整合包本地导出，无 AI。</p>
+      <h2>欢迎来到 PackLore Wiki</h2>
+      <p>本机数据百科。内容来自整合包本地导出，不是官方 Wiki 镜像。</p>
       <p class="meta-line">${meta.items || 0} 物品 · ${meta.mobs || 0} 生物 · ${meta.structures || 0} 结构 · ${meta.lore || 0} 说明</p>
     </section>
     <div class="search-box">
-      <input id="q" placeholder="搜：鞘翅 / 下界要塞 / 烈焰人…" />
+      <input id="q" placeholder="搜索 PackLore Wiki" />
       <button type="button" id="go-search">搜索</button>
     </div>
-    <div class="section-h">浏览</div>
-    <div class="grid" id="type-grid"></div>
+    <div class="section-h">常用页面</div>
+    <div class="mw-catgrid" id="type-grid"></div>
   `;
   const types = [
-    { kind: "item", title: "物品", count: (browse.items || []).length },
-    { kind: "mob", title: "生物", count: (browse.mobs || []).length },
-    { kind: "structure", title: "结构建筑", count: (browse.structures || []).length },
-    { kind: "lore", title: "机制说明", count: (browse.lore || []).length },
+    { kind: "item", title: "物品", icon: "minecraft:diamond" },
+    { kind: "item", title: "方块", icon: "minecraft:grass_block" },
+    { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
+    { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
+    { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
+    { kind: "item", title: "合成", icon: "minecraft:crafting_table" },
+    { kind: "item", title: "烧炼", icon: "minecraft:furnace" },
+    { kind: "item", title: "附魔", icon: "minecraft:enchanting_table" },
   ];
   const grid = $("#type-grid");
   for (const t of types) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "tile";
-    btn.innerHTML = `<div class="mark">${escapeHtml(t.title.slice(0, 1))}</div><strong>${escapeHtml(t.title)}</strong><span>${t.count} 条</span>`;
+    btn.className = "mw-cat";
+    btn.innerHTML = `${iconFor(t.icon)}<span>${escapeHtml(t.title)}</span>`;
     btn.onclick = () => {
       pushHistory("#/");
       navigate(`#/browse/${t.kind}`);
@@ -238,16 +241,19 @@ function renderEntry(view, kind, id) {
   ]);
 
   const iconId = e.spawn_egg || (kind === "item" ? e.id : null);
+  const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" }[kind] || kind;
   let body = `
-    <article class="detail entry-head">
-      <div class="item-hero">
-        ${iconId ? iconFor(iconId) : `<div class="item-glyph">${escapeHtml((e.title || "?").slice(0, 1))}</div>`}
-        <div>
-          <h2 class="reader-title">${escapeHtml(e.title || id)}</h2>
-          <p class="reader-meta">${escapeHtml({ item: "物品", mob: "生物", structure: "结构", lore: "机制说明" }[kind] || kind)}</p>
-        </div>
-      </div>
-    </article>`;
+    <div class="entry-layout">
+    <div class="infobox">
+      <div class="ibox-title">${escapeHtml(e.title || id)}</div>
+      <div class="ibox-icon">${iconId ? iconFor(iconId) : `<div class="item-glyph">${escapeHtml((e.title || "?").slice(0, 1))}</div>`}</div>
+      <table><tbody>
+        <tr><th>类型</th><td>${escapeHtml(kindLabel)}</td></tr>
+        ${e.durability != null ? `<tr><th>耐久</th><td>${escapeHtml(String(e.durability))}</td></tr>` : ""}
+      </tbody></table>
+    </div>
+    <div>
+    <h2 class="reader-title">${escapeHtml(e.title || id)}</h2>`;
 
   if (kind === "item") {
     body += `<section class="detail"><h3 class="section-h" style="margin-top:0">信息</h3>`;
@@ -345,7 +351,7 @@ function renderEntry(view, kind, id) {
     body += `<article class="detail"><div class="prose">${proseHtml(e.text || "")}</div></article>`;
   }
 
-  body += `<details class="tech"><summary>技术信息</summary><p><code>${escapeHtml(e.id || id)}</code></p></details>`;
+  body += `<details class="tech"><summary>技术信息</summary><p><code>${escapeHtml(e.id || id)}</code></p></details></div></div>`;
   view.innerHTML = body;
 }
 
