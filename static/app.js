@@ -162,7 +162,7 @@ function renderItems(el, items) {
 function recipeHtml(r) {
   const outs = (r.results || []).map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.item)}">${escapeHtml(x.item.split(":")[1] || x.item)} ×${x.count || 1}</button>`).join(" ");
   const ings = (r.ingredients || []).slice(0, 12).map((id) => String(id).startsWith("#") ? escapeHtml(id) : `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(id.split(":")[1] || id)}</button>`).join(" ");
-  return `<div class="hit" style="grid-template-columns:1fr"><div><div class="meta">${escapeHtml(r.type || "")}</div><div>产出：${outs || "—"}</div><div>材料：${ings || "—"}</div></div></div>`;
+  return `<article class="entry-card"><h3>${escapeHtml(r.type || "配方")}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
 }
 function infoboxRows(rows) {
   return rows
@@ -193,15 +193,17 @@ function observeWikiIcons(scope) {
 
 function renderRecipeSection(title, recipes, total, key) {
   const list = recipes || [];
-  if (!list.length) return `<h2 class="mw-h2">${title}</h2><p class="muted">暂无。</p>`;
-  const preview = list.slice(0, RECIPE_PREVIEW).map(recipeHtml).join("");
-  if (list.length <= RECIPE_PREVIEW && total <= list.length) {
-    return `<h2 class="mw-h2">${title}</h2>${preview}`;
+  if (!list.length) {
+    return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2><p class="muted">暂无。</p></section>`;
   }
-  const rest = list.slice(RECIPE_PREVIEW).map(recipeHtml).join("");
+  const preview = `<div class="entry-card-grid">${list.slice(0, RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
+  if (list.length <= RECIPE_PREVIEW && total <= list.length) {
+    return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2>${preview}</section>`;
+  }
+  const rest = `<div class="entry-card-grid">${list.slice(RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
   const remaining = Math.max((total || list.length) - RECIPE_PREVIEW, 0);
   const label = remaining > 0 ? `展开其余 ${remaining} 条` : "展开其余内容";
-  return `<h2 class="mw-h2">${title}</h2>${preview}<details class="advanced" data-expand="${key}"><summary>${label}</summary>${rest || `<p class="muted">更多记录未加载。</p>`}</details>`;
+  return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2>${preview}<details class="advanced entry-detail" data-expand="${key}"><summary>${label}</summary>${rest || `<p class="muted">更多记录未加载。</p>`}</details></section>`;
 }
 
 function renderWikiImages(images, opts = {}) {
@@ -233,6 +235,77 @@ function renderWikiImages(images, opts = {}) {
   </section>`;
 }
 
+function plainSummary(text, fallback = "知识库暂未提供摘要。", limit = 120) {
+  const raw = String(text || "").replace(/\s+/g, " ").trim();
+  if (!raw) return fallback;
+  return raw.length > limit ? `${raw.slice(0, limit)}…` : raw;
+}
+
+function entryLeadSummary(e, kindLabel) {
+  const loreText = Array.isArray(e.lore) && e.lore.length ? (e.lore[0]?.text || e.lore[0]?.title || "") : "";
+  const seed = e.notes || e.text || loreText || "";
+  const summary = plainSummary(seed, "本词条已收录核心信息，可继续查看配方、掉落与关联条目。", 136);
+  return `<section class="entry-hero">
+    <div class="entry-hero-head">
+      <h1 class="mw-h1">${escapeHtml(e.title)}</h1>
+      <div class="entry-kind">${escapeHtml(kindLabel)}</div>
+    </div>
+    <p class="entry-summary">${escapeHtml(summary)}</p>
+    <div class="entry-hero-actions">
+      <button type="button" class="primary" id="ask-about-entry">针对此词条提问</button>
+    </div>
+  </section>`;
+}
+
+function metricCard(label, value) {
+  return `<article class="entry-metric-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></article>`;
+}
+
+function renderMetricPanel(e) {
+  const metrics = [];
+  if (e.kind === "item") {
+    if (e.crafted_by_total != null) metrics.push(metricCard("可获取配方", e.crafted_by_total));
+    if (e.used_in_total != null) metrics.push(metricCard("材料用途", e.used_in_total));
+    if (e.loot_tables?.length) metrics.push(metricCard("战利品表", e.loot_tables.length));
+    if (e.lore?.length) metrics.push(metricCard("说明片段", e.lore.length));
+  } else if (e.kind === "mob") {
+    if (e.loot_item_links?.length) metrics.push(metricCard("掉落关联", e.loot_item_links.length));
+    if (e.images?.length) metrics.push(metricCard("图片数量", e.images.length));
+    if (e.lore_kv && Object.keys(e.lore_kv).length) metrics.push(metricCard("属性字段", Object.keys(e.lore_kv).length));
+  } else if (e.kind === "structure") {
+    if (e.mob_links?.length) metrics.push(metricCard("生物关联", e.mob_links.length));
+    if (e.loot_item_links?.length) metrics.push(metricCard("战利品关联", e.loot_item_links.length));
+    if (e.images?.length) metrics.push(metricCard("图片数量", e.images.length));
+  }
+  if (!metrics.length) return "";
+  return `<section class="entry-metrics">${metrics.join("")}</section>`;
+}
+
+function renderLinkCard(title, links, emptyText) {
+  const list = links || [];
+  const body = list.length
+    ? `<div class="entry-pill-row">${list.join("")}</div>`
+    : `<p class="muted">${escapeHtml(emptyText || "暂无。")}</p>`;
+  return `<section class="entry-section"><h2 class="entry-section-title">${escapeHtml(title)}</h2><div class="entry-card">${body}</div></section>`;
+}
+
+function renderChartPlaceholder(e) {
+  const hasData = (e.crafted_by_total || 0) + (e.used_in_total || 0) + (e.loot_tables?.length || 0) + (e.images?.length || 0);
+  if (!hasData) return "";
+  return `<section class="entry-section">
+    <h2 class="entry-section-title">数据概览</h2>
+    <div class="entry-card entry-chart-placeholder">
+      <div class="entry-chart-bars" aria-hidden="true">
+        <span style="height:${Math.min(88, 20 + (e.crafted_by_total || 0) * 3)}%"></span>
+        <span style="height:${Math.min(88, 18 + (e.used_in_total || 0) * 2)}%"></span>
+        <span style="height:${Math.min(88, 16 + (e.loot_tables?.length || 0) * 10)}%"></span>
+        <span style="height:${Math.min(88, 14 + (e.images?.length || 0) * 12)}%"></span>
+      </div>
+      <p class="muted">该区域预留为后续统计图表（分布、掉落概率或版本变化）展示位。</p>
+    </div>
+  </section>`;
+}
+
 async function openWikiEntry(id) {
   switchTab("wiki");
   const home = document.getElementById("wiki-home");
@@ -254,32 +327,53 @@ async function openWikiEntry(id) {
         ["生成蛋", e.spawn_egg ? `<button type="button" class="wiki-jump" data-id="${escapeHtml(e.spawn_egg)}">${escapeHtml(e.spawn_egg)}</button>` : ""],
       ])}</tbody></table></div>`;
 
-    let main = `<div class="mw-back"><button type="button" id="wiki-back">← 返回</button></div>
-      <h1 class="mw-h1">${escapeHtml(e.title)}</h1>
-      <p><button type="button" class="primary" id="ask-about-entry">针对此词条提问</button></p>`;
+    let main = `<div class="mw-back"><button type="button" id="wiki-back">← 返回</button></div>${entryLeadSummary(e, kindLabel)}${renderMetricPanel(e)}`;
 
     if (e.kind === "item") {
       main += renderRecipeSection("获取 / 合成", e.crafted_by || [], e.crafted_by_total || 0, "crafted-by");
       main += renderRecipeSection("用作材料", e.used_in || [], e.used_in_total || 0, "used-in");
-      if (e.loot_tables?.length) main += `<h2 class="mw-h2">出现于战利品表</h2><p>${e.loot_tables.map((x) => escapeHtml(x)).join("、")}</p>`;
-      if (e.lore?.length) {
-        main += `<h2 class="mw-h2">相关说明</h2>` + e.lore.slice(0, 4).map((s) => `<p><strong>${escapeHtml(s.title || "")}</strong></p><p style="white-space:pre-wrap">${escapeHtml(s.text || "")}</p>`).join("");
+      if (e.loot_tables?.length) {
+        main += renderLinkCard(
+          "出现于战利品表",
+          e.loot_tables.map((x) => `<span class="entry-pill">${escapeHtml(x)}</span>`),
+          "未收录战利品表"
+        );
       }
+      if (e.lore?.length) {
+        const lorePreview = e.lore.slice(0, 2).map((s) => `<article class="entry-card"><h3>${escapeHtml(s.title || "相关说明")}</h3><p>${escapeHtml(plainSummary(s.text || "", "暂无。", 110))}</p></article>`).join("");
+        const loreMore = e.lore.slice(2).map((s) => `<article class="entry-card"><h3>${escapeHtml(s.title || "相关说明")}</h3><p style="white-space:pre-wrap">${escapeHtml(s.text || "")}</p></article>`).join("");
+        main += `<section class="entry-section"><h2 class="entry-section-title">相关说明</h2><div class="entry-card-grid">${lorePreview}</div>${loreMore ? `<details class="advanced entry-detail"><summary>展开完整说明</summary><div class="entry-card-grid">${loreMore}</div></details>` : ""}</section>`;
+      }
+      main += renderChartPlaceholder(e);
     } else if (e.kind === "mob") {
       const kv = e.lore_kv || {};
       main += renderWikiImages(e.images, { title: "示意图 / 图片" });
-      main += `<h2 class="mw-h2">信息</h2>` + (Object.keys(kv).length ? Object.entries(kv).map(([k, v]) => `<p><strong>${escapeHtml(k)}</strong>：${escapeHtml(v)}</p>`).join("") : `<p class="muted">暂无结构化属性</p>`);
-      if (e.loot_item_links?.length) main += `<h2 class="mw-h2">掉落</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
+      main += `<section class="entry-section"><h2 class="entry-section-title">信息</h2><div class="entry-card-grid">${Object.keys(kv).length ? Object.entries(kv).map(([k, v]) => `<article class="entry-card"><h3>${escapeHtml(k)}</h3><p>${escapeHtml(v)}</p></article>`).join("") : `<p class="muted">暂无结构化属性</p>`}</div></section>`;
+      main += renderLinkCard(
+        "掉落关联",
+        (e.loot_item_links || []).map((x) => `<button type="button" class="entry-pill wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`),
+        "暂无掉落关联"
+      );
+      main += renderChartPlaceholder(e);
     } else if (e.kind === "structure") {
       main += renderWikiImages(e.images, { title: "示意图 / 图片" });
-      main += `<h2 class="mw-h2">概述</h2><p>${escapeHtml(e.notes || "知识库未收录更多说明。")}</p>`;
-      if (e.mob_links?.length) main += `<h2 class="mw-h2">相关生物</h2><p>` + e.mob_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
-      if (e.loot_item_links?.length) main += `<h2 class="mw-h2">战利品</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
-      else main += `<p class="muted">战利品明细：知识库未收录</p>`;
+      main += `<section class="entry-section"><h2 class="entry-section-title">概述</h2><div class="entry-card"><p>${escapeHtml(e.notes || "知识库未收录更多说明。")}</p></div></section>`;
+      main += renderLinkCard(
+        "相关生物",
+        (e.mob_links || []).map((x) => `<button type="button" class="entry-pill wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`),
+        "暂无相关生物"
+      );
+      main += renderLinkCard(
+        "战利品",
+        (e.loot_item_links || []).map((x) => `<button type="button" class="entry-pill wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`),
+        "战利品明细未收录"
+      );
+      main += renderChartPlaceholder(e);
     } else if (e.kind === "lore") {
-      main += `<div style="white-space:pre-wrap">${escapeHtml(e.text || "")}</div>`;
+      const fullText = escapeHtml(e.text || "");
+      main += `<section class="entry-section"><h2 class="entry-section-title">机制摘要</h2><div class="entry-card"><p>${escapeHtml(plainSummary(e.text || "", "暂无说明", 180))}</p></div><details class="advanced entry-detail"><summary>展开全文</summary><div class="entry-card"><p style="white-space:pre-wrap">${fullText}</p></div></details></section>`;
     }
-    main += `<details class="advanced"><summary>技术信息</summary><code>${escapeHtml(e.id)}</code></details>`;
+    main += `<details class="advanced entry-detail"><summary>技术信息</summary><code>${escapeHtml(e.id)}</code></details>`;
 
     box.innerHTML = `<div class="mw-article-main">${main}</div>${ibox}`;
     document.getElementById("wiki-back").onclick = () => {
