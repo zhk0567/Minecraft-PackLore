@@ -13,7 +13,7 @@ from urllib.parse import quote
 from app.db import cjk_expand
 from app.icons import icon_url
 from app.query_norm import expand_query_variants, lookup_terms
-from config import DB_PATH, PACK_ROOT
+from config import DATA_DIR, DB_PATH, PACK_ROOT
 from ingest.creative_tabs import (
     BLOCK_TABS,
     TAB_ORDER,
@@ -316,6 +316,41 @@ def resolve_wiki_image_path(rel_path: str) -> Path | None:
 _ITEM_BROWSE_CACHE: dict[str, Any] = {"key": "", "items": None}
 
 
+def _load_item_rows(conn: sqlite3.Connection) -> list[tuple[str, str, dict[str, Any]]]:
+    """(entry_id, title, data) — DB 优先；重建中清空时回退 data/wiki/wiki_entries.json。"""
+    rows = conn.execute(
+        "SELECT entry_id, title, data_json FROM wiki_entries WHERE kind = 'item'",
+    ).fetchall()
+    out: list[tuple[str, str, dict[str, Any]]] = []
+    for r in rows:
+        data: dict[str, Any] = {}
+        try:
+            data = json.loads(r["data_json"] or "{}")
+        except Exception:
+            data = {}
+        out.append((r["entry_id"], r["title"], data))
+    if out:
+        return out
+
+    # Fallback while another process rebuilds / reset_db wiped wiki_entries
+    bundle_path = DATA_DIR / "wiki" / "wiki_entries.json"
+    if not bundle_path.exists():
+        return []
+    try:
+        by_id = json.loads(bundle_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if not isinstance(by_id, dict):
+        return []
+    for eid, e in by_id.items():
+        if not isinstance(e, dict) or e.get("kind") not in (None, "item"):
+            continue
+        if e.get("kind") is None and ":" not in str(eid):
+            continue
+        out.append((str(e.get("id") or eid), str(e.get("title") or eid), e))
+    return out
+
+
 def _prepared_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """全量物品浏览缓存（标题已清洗 + 创造栏 tab）。"""
     meta = conn.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
@@ -323,34 +358,29 @@ def _prepared_items(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         mtime = DB_PATH.stat().st_mtime_ns
     except Exception:
         mtime = 0
-    cache_key = f"{meta[0] if meta else ''}|{mtime}"
+    try:
+        json_mtime = (DATA_DIR / "wiki" / "wiki_entries.json").stat().st_mtime_ns
+    except Exception:
+        json_mtime = 0
+    cache_key = f"{meta[0] if meta else ''}|{mtime}|{json_mtime}"
     cached = _ITEM_BROWSE_CACHE.get("items")
     if _ITEM_BROWSE_CACHE.get("key") == cache_key and cached is not None:
         return cached  # type: ignore[return-value]
 
-    rows = conn.execute(
-        "SELECT entry_id, kind, title, data_json FROM wiki_entries WHERE kind = 'item'",
-    ).fetchall()
     item_names = {
         r[0]: r[1]
         for r in conn.execute("SELECT item_id, display_name FROM items").fetchall()
     }
     van = _name_helpers()
     prepared: list[dict[str, Any]] = []
-    for r in rows:
-        data: dict[str, Any] = {}
-        try:
-            data = json.loads(r["data_json"] or "{}")
-        except Exception:
-            data = {}
-        tab_id = data.get("tab") or classify_item(r["entry_id"], data.get("tags"))
-        eid = r["entry_id"]
+    for eid, stored_title, data in _load_item_rows(conn):
+        tab_id = data.get("tab") or classify_item(eid, data.get("tags"))
         title = prefer_display_title(
             eid,
             data.get("display_name") if isinstance(data.get("display_name"), str) else None,
             item_names.get(eid),
             van.get(eid),
-            r["title"],
+            stored_title,
             name_map=van or None,
         )
         prepared.append(

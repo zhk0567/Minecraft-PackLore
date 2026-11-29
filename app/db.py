@@ -94,7 +94,8 @@ def connect(db_path: Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("CREATE INDEX IF NOT EXISTS wiki_entries_kind_title ON wiki_entries(kind, title);")
+    # Index wiki_entries_kind_title is created in SCHEMA after wiki_entries exists
+    # (via init_db / reset_db). Do not CREATE INDEX here — fresh DBs have no table yet.
     return conn
 
 
