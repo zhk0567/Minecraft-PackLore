@@ -38,6 +38,21 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS wiki_entries (
+  entry_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  data_json TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS wiki_fts USING fts5(
+  entry_id UNINDEXED,
+  kind UNINDEXED,
+  title,
+  keywords,
+  tokenize = 'unicode61'
+);
 """
 
 
@@ -75,9 +90,38 @@ def reset_db(conn: sqlite3.Connection) -> None:
         DROP TABLE IF EXISTS documents;
         DROP TABLE IF EXISTS items;
         DROP TABLE IF EXISTS meta;
+        DROP TABLE IF EXISTS wiki_fts;
+        DROP TABLE IF EXISTS wiki_entries;
         """
     )
     init_db(conn)
+
+
+def upsert_wiki_entries(conn: sqlite3.Connection, bundle: dict[str, Any]) -> int:
+    conn.execute("DELETE FROM wiki_fts")
+    conn.execute("DELETE FROM wiki_entries")
+    n = 0
+    by_id: dict[str, dict[str, Any]] = {}
+    for key in ("items", "mobs", "structures", "lore"):
+        for e in bundle.get(key) or []:
+            by_id[e["id"]] = e
+    search_kw = {s["id"]: s.get("keywords") or s.get("title") or "" for s in bundle.get("search") or []}
+    for eid, e in by_id.items():
+        title = e.get("title") or eid
+        kind = e.get("kind") or "item"
+        conn.execute(
+            "INSERT OR REPLACE INTO wiki_entries(entry_id, kind, title, data_json) VALUES (?,?,?,?)",
+            (eid, kind, title, json.dumps(e, ensure_ascii=False)),
+        )
+        conn.execute(
+            "INSERT INTO wiki_fts(entry_id, kind, title, keywords) VALUES (?,?,?,?)",
+            (eid, kind, cjk_expand(title), cjk_expand(search_kw.get(eid) or title)),
+        )
+        n += 1
+        if n % 2000 == 0:
+            conn.commit()
+    conn.commit()
+    return n
 
 
 def insert_documents(conn: sqlite3.Connection, docs: Iterable[dict[str, Any]]) -> int:

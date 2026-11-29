@@ -1,23 +1,22 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <title>Minecraft 乌托邦 Wiki</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Minecraft PackLore Wiki</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <div id="app">
       <header class="top">
+        <button type="button" id="btn-back" class="ghost">返回</button>
         <button type="button" id="btn-home" class="ghost">首页</button>
-        <h1 id="page-title">乌托邦整合包 Wiki</h1>
+        <h1 id="page-title">PackLore Wiki</h1>
         <button type="button" id="btn-search" class="ghost">搜索</button>
       </header>
+      <nav id="crumb" class="crumb" aria-label="面包屑"></nav>
       <main id="view"></main>
-      <footer class="foot">Minecraft PackLore · 离线检索 · 非官方百科</footer>
+      <footer class="foot">Minecraft PackLore · 本机数据百科 · 离线</footer>
     </div>
     <script type="module" src="./src/main.js"></script>
   </body>

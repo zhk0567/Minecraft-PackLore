@@ -272,3 +272,6 @@ button.ghost {
 @media (max-width: 720px) {
   .settings-row { grid-template-columns: 1fr; gap: 0.3rem; }
 }
+
+.advanced{margin-top:.65rem;color:var(--muted);font-size:.84rem}.advanced summary{cursor:pointer}.hidden{display:none!important}
+

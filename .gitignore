@@ -14,6 +14,7 @@ data/*.db-*
 data/exports/
 data/cache/
 data/llm_settings.json
+data/wiki/
 *.log
 
 # Heybox bundled pack text (generate locally via export_heybox.py)

@@ -27,6 +27,7 @@ from app.llm_settings import (
 )
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
+from app.wiki import wiki_browse, wiki_get, wiki_search
 from config import DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
 
@@ -269,15 +270,60 @@ class AskBody(BaseModel):
     question: str = Field(min_length=1)
     sources: list[str] | None = None
     limit: int = 8
+    entry_id: str | None = None
+
+
+@app.get("/api/wiki/search")
+def api_wiki_search(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(40, ge=1, le=100),
+    kind: str | None = None,
+):
+    conn = _conn()
+    try:
+        return {"hits": wiki_search(conn, q, limit=limit, kind=kind)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/wiki/entry")
+def api_wiki_entry(id: str = Query(..., min_length=1)):
+    conn = _conn()
+    try:
+        data = wiki_get(conn, id)
+        if not data:
+            raise HTTPException(404, detail="词条未找到")
+        return data
+    finally:
+        conn.close()
+
+
+@app.get("/api/wiki/browse")
+def api_wiki_browse(kind: str = Query("item"), limit: int = Query(120, ge=1, le=500)):
+    conn = _conn()
+    try:
+        return {"entries": wiki_browse(conn, kind, limit=limit)}
+    finally:
+        conn.close()
 
 
 @app.post("/api/ask")
 async def api_ask(body: AskBody):
     conn = _conn()
     try:
-        data = await answer_question(conn, body.question, sources=body.sources, limit=body.limit)
+        entry_ctx = None
+        if body.entry_id:
+            entry_ctx = wiki_get(conn, body.entry_id)
+        data = await answer_question(
+            conn,
+            body.question,
+            sources=body.sources,
+            limit=body.limit,
+            entry_context=entry_ctx,
+        )
         data["hits"] = _enrich_hits(data.get("hits") or [])
         data["items"] = _enrich_items(data.get("items") or [])
+        data["entry_id"] = body.entry_id
         return data
     finally:
         conn.close()

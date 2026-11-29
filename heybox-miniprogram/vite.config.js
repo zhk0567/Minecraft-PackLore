@@ -11,26 +11,25 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-/** 把百科 JSON 内联进 HTML，避免 CSP connect-src 'none' 下的 fetch，也避免巨型 JS 模块拖垮 esbuild。 */
 function packloreInlineData() {
   return {
     name: "packlore-inline-data",
     transformIndexHtml(html) {
-      if (!fs.existsSync(path.join(dataDir, "catalog.json"))) {
+      const searchPath = path.join(dataDir, "wiki_search.json");
+      if (!fs.existsSync(searchPath)) {
         return html;
       }
-      const catalog = readJson(path.join(dataDir, "catalog.json"));
-      const items = readJson(path.join(dataDir, "items.json"));
-      const kubejs = readJson(path.join(dataDir, "kubejs.json"));
-      const search = readJson(path.join(dataDir, "search.json"));
-      const chapters = {};
-      const chapDir = path.join(dataDir, "chapters");
-      for (const name of fs.readdirSync(chapDir)) {
-        if (!name.endsWith(".json")) continue;
-        const id = name.slice(0, -5);
-        chapters[id] = readJson(path.join(chapDir, name));
-      }
-      const payload = JSON.stringify({ catalog, items, kubejs, search, chapters });
+      const payload = JSON.stringify({
+        meta: fs.existsSync(path.join(dataDir, "meta.json"))
+          ? readJson(path.join(dataDir, "meta.json"))
+          : {},
+        search: readJson(searchPath),
+        entries: readJson(path.join(dataDir, "wiki_entries.json")),
+        browse: readJson(path.join(dataDir, "wiki_browse.json")),
+        icons: fs.existsSync(path.join(dataDir, "wiki_icons.json"))
+          ? readJson(path.join(dataDir, "wiki_icons.json"))
+          : {},
+      });
       const tag = `<script>window.__PACKLORE_DATA__=${payload};</script>`;
       return html.replace("</head>", `${tag}\n</head>`);
     },

@@ -40,6 +40,7 @@ async def answer_question(
     question: str,
     sources: list[str] | None = None,
     limit: int = 8,
+    entry_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     hits = search_docs(conn, question, limit=limit, sources=sources)
     items = lookup_item(conn, question, limit=8)
@@ -47,6 +48,12 @@ async def answer_question(
     if items:
         item_note = "物品名表命中：\n" + "\n".join(
             f"- {it['display_name']} (`{it['item_id']}`)" for it in items
+        )
+    if entry_context:
+        item_note = (
+            "当前词条上下文：\n"
+            + json.dumps(entry_context, ensure_ascii=False)[:3500]
+            + ("\n\n" + item_note if item_note else "")
         )
 
     if not hits and not items:

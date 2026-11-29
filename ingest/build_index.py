@@ -12,14 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.db import connect, insert_documents, reset_db, set_meta, upsert_items
-from config import DB_PATH, require_pack_root
+from app.db import connect, insert_documents, reset_db, set_meta, upsert_items, upsert_wiki_entries
+from config import DB_PATH, DATA_DIR, require_pack_root
 from ingest.configs import parse_configs
 from ingest.crash import parse_crash_reports
 from ingest.kubejs import parse_kubejs
 from ingest.langs import parse_langs
 from ingest.quests import parse_quests
 from ingest.recipes import parse_recipes_and_tags
+from ingest.wiki_entities import build_wiki_entities, write_wiki_bundle
 
 
 def build(
@@ -88,11 +89,25 @@ def build(
         total += n
         print(f"  +{n} crash/log docs")
 
+    print("[Wiki] Building local data wiki entities ...")
+    # ensure name_map available
+    try:
+        _, name_map = parse_langs(pack_root)
+    except Exception:
+        name_map = {}
+        rows = conn.execute("SELECT item_id, display_name FROM items").fetchall()
+        name_map = {r[0]: r[1] for r in rows}
+    bundle = build_wiki_entities(pack_root, name_map)
+    nw = upsert_wiki_entries(conn, bundle)
+    write_wiki_bundle(bundle, DATA_DIR / "wiki")
+    print(f"  +{nw} wiki entries → data/wiki/")
+
     set_meta(conn, "built_at", datetime.now(timezone.utc).isoformat())
     set_meta(conn, "pack_root", str(pack_root))
     set_meta(conn, "phases", ",".join(sorted(phases)))
+    set_meta(conn, "wiki_stats", str(bundle.get("stats")))
     conn.close()
-    print(f"DONE total_docs={total} elapsed={time.time() - t0:.1f}s")
+    print(f"DONE total_docs={total} wiki={nw} elapsed={time.time() - t0:.1f}s")
 
 
 def main() -> None:
