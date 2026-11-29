@@ -428,29 +428,34 @@ async function loadBrowsePage(append) {
       more.textContent = "加载中…";
     }
   }
-  const kind = wikiBrowse.kind || wikiKind;
-  const scope = wikiBrowse.scope || wikiScope || "";
-  const tab = wikiBrowse.tab || "";
-  const scopeQ = scope ? `&scope=${encodeURIComponent(scope)}` : "";
-  const tabQ = tab ? `&tab=${encodeURIComponent(tab)}` : "";
-  const data = await fetchJSON(
-    `/api/wiki/browse?kind=${encodeURIComponent(kind)}&limit=${BROWSE_PAGE}&offset=${offset}${scopeQ}${tabQ}`
-  );
-  wikiBrowse.mode = data.mode || "flat";
-  wikiBrowse.total = data.total || 0;
-  if (data.mode === "grouped") {
-    paintGroupedBrowse(el, data.groups || []);
-    wikiBrowse.hasMore = false;
-    return;
+  try {
+    const kind = wikiBrowse.kind || wikiKind;
+    const scope = wikiBrowse.scope || wikiScope || "";
+    const tab = wikiBrowse.tab || "";
+    const scopeQ = scope ? `&scope=${encodeURIComponent(scope)}` : "";
+    const tabQ = tab ? `&tab=${encodeURIComponent(tab)}` : "";
+    const data = await fetchJSON(
+      `/api/wiki/browse?kind=${encodeURIComponent(kind)}&limit=${BROWSE_PAGE}&offset=${offset}${scopeQ}${tabQ}`
+    );
+    wikiBrowse.mode = data.mode || "flat";
+    wikiBrowse.total = data.total || 0;
+    if (data.mode === "grouped") {
+      paintGroupedBrowse(el, data.groups || []);
+      wikiBrowse.hasMore = false;
+      return;
+    }
+    const entries = data.entries || [];
+    wikiBrowse.offset = offset + entries.length;
+    wikiBrowse.hasMore = Boolean(data.has_more);
+    paintResultList(el, entries, {
+      append,
+      hasMore: wikiBrowse.hasMore,
+      total: wikiBrowse.total,
+    });
+  } catch (err) {
+    el.innerHTML = `<p class="muted">加载失败：${escapeHtml(err.message || err)}</p>`;
+    wikiHasList = false;
   }
-  const entries = data.entries || [];
-  wikiBrowse.offset = offset + entries.length;
-  wikiBrowse.hasMore = Boolean(data.has_more);
-  paintResultList(el, entries, {
-    append,
-    hasMore: wikiBrowse.hasMore,
-    total: wikiBrowse.total,
-  });
 }
 
 async function loadMoreBrowse() {
