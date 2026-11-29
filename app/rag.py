@@ -10,13 +10,13 @@ import sqlite3
 
 from app.llm_settings import active_llm, llm_ready
 from app.search import lookup_item, search_docs
-from app.wiki import wiki_get, wiki_search
+from app.wiki_v2 import wiki_get, wiki_search
 
 
 SYSTEM_PROMPT = """你是 Minecraft PackLore：Minecraft 整合包本地知识助手（当前索引来自用户本机整合包数据）。
 规则：
 1. 只能根据用户问题和提供的【知识库检索结果】作答；不要编造模组机制、配方或任务。
-2. 若检索结果不足以回答，明确说「知识库未收录」并说明缺什么。
+2. 若检索结果不足以直接下结论，优先给出最接近的可操作线索（词条、任务、配方、掉落表、相关物品ID）；仅在完全无证据时再说「知识库未收录」。
 3. 回答用简体中文，条理清晰；涉及物品尽量同时给出中文名与物品ID。
 4. 文末必须列出「引用」列表：用检索结果的 title / path / recipe_id / quest 等字段。
 5. 不要声称你玩过游戏或有实时世界状态。"""
@@ -117,6 +117,27 @@ async def answer_question(
             "items": [],
             "model": None,
             "provider": None,
+            "retrieval_mode": "empty",
+        }
+
+    if not hits and (items or wiki_entries):
+        quick_refs: list[str] = []
+        if wiki_entries:
+            quick_refs.extend(f"- Wiki：{x.get('title')}（{x.get('id')}）" for x in wiki_entries[:5])
+        if items:
+            quick_refs.extend(f"- 物品：{x['display_name']}（{x['item_id']}）" for x in items[:8])
+        answer = (
+            "当前没有命中可直接作答的正文片段，但已找到可操作线索：\n"
+            + "\n".join(quick_refs[:10])
+            + "\n\n建议下一步：围绕上述词条或物品ID继续提问（例如“这个物品怎么获取/在哪掉落/用于什么配方”）。"
+        )
+        return {
+            "answer": answer,
+            "hits": [],
+            "items": items,
+            "model": None,
+            "provider": None,
+            "retrieval_mode": "partial_evidence",
         }
 
     context = _format_context(hits)
@@ -170,10 +191,15 @@ async def answer_question(
         r.raise_for_status()
         data = r.json()
     answer = data["choices"][0]["message"]["content"]
+    if "未收录" in answer and (hits or items or wiki_entries):
+        refs = [f"- {h['title']}" for h in hits[:4]]
+        refs.extend(f"- {w.get('title')}（{w.get('id')}）" for w in wiki_entries[:3])
+        answer += "\n\n补充线索（已命中，可继续追问）：\n" + "\n".join(refs[:8])
     return {
         "answer": answer,
         "hits": hits,
         "items": items,
         "model": cfg["model"],
         "provider": cfg["provider"],
+        "retrieval_mode": "llm",
     }

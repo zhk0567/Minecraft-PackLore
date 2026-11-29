@@ -28,7 +28,7 @@ from app.llm_settings import (
 )
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
-from app.wiki import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
+from app.wiki_v2 import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
 from config import DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
 
@@ -318,13 +318,24 @@ def api_wiki_image(path: str = Query(..., min_length=1)):
 @app.get("/api/wiki/browse")
 def api_wiki_browse(
     kind: str = Query("item"),
-    limit: int = Query(16, ge=1, le=40),
+    limit: int = Query(48, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    tab: str | None = None,
+    scope: str | None = None,
 ):
     conn = _conn()
     try:
         kind = (kind or "item").strip() or "item"
-        return wiki_browse(conn, kind, limit=limit, offset=offset)
+        scope_norm = (scope or "").strip() or None
+        tab_norm = (tab or "").strip() or None
+        return wiki_browse(
+            conn,
+            kind,
+            limit=limit,
+            offset=offset,
+            tab=tab_norm,
+            scope=scope_norm,
+        )
     finally:
         conn.close()
 

@@ -133,9 +133,20 @@ def upsert_wiki_entries(conn: sqlite3.Connection, bundle: dict[str, Any]) -> int
             "INSERT OR REPLACE INTO wiki_entries(entry_id, kind, title, data_json) VALUES (?,?,?,?)",
             (eid, kind, title, json.dumps(e, ensure_ascii=False)),
         )
+        aliases = e.get("aliases") if isinstance(e, dict) else None
+        notes = e.get("notes") if isinstance(e, dict) else None
+        kw = " ".join(
+            x
+            for x in [
+                str(search_kw.get(eid) or title),
+                " ".join(aliases) if isinstance(aliases, list) else "",
+                str(notes or ""),
+            ]
+            if x
+        )
         conn.execute(
             "INSERT INTO wiki_fts(entry_id, kind, title, keywords) VALUES (?,?,?,?)",
-            (eid, kind, cjk_expand(title), cjk_expand(search_kw.get(eid) or title)),
+            (eid, kind, cjk_expand(title), cjk_expand(kw)),
         )
         n += 1
         if n % 2000 == 0:
