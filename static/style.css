@@ -125,6 +125,7 @@ body {
 .mw-cat span { font-size: 0.84rem; text-align: center; }
 
 .mw-results { display: grid; gap: 0.35rem; }
+.mw-results[hidden] { display: none !important; }
 .mw-result {
   display: grid; grid-template-columns: 36px 1fr; gap: 0.6rem; align-items: center;
   padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line-soft);
@@ -136,6 +137,7 @@ body {
 .mw-result .meta { color: var(--muted); font-size: 0.78rem; }
 
 .mw-article { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 1rem; align-items: start; }
+.mw-article[hidden] { display: none !important; }
 .mw-article-main { min-width: 0; }
 .infobox {
   border: 1px solid var(--line-soft); background: var(--infobox);

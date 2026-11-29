@@ -57,6 +57,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS wiki_fts USING fts5(
 
 
 _CJK_RE = re.compile(r"([\u4e00-\u9fff])")
+_CJK_WORD = re.compile(r"[\u4e00-\u9fff]{2,}")
+_ASCII_TOKEN = re.compile(r"[a-zA-Z][a-zA-Z0-9_:\.\-]{1,}")
+
+
+def query_terms(q: str) -> list[str]:
+    """从问句里抽出可检索词，避免整句 LIKE 匹配失败。"""
+    q = (q or "").strip()
+    if not q:
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+    for t in _CJK_WORD.findall(q) + _ASCII_TOKEN.findall(q):
+        if t not in seen:
+            seen.add(t)
+            terms.append(t)
+    if q not in seen and len(q) <= 32:
+        terms.insert(0, q)
+    return terms or [q]
 
 
 def cjk_expand(text: str) -> str:

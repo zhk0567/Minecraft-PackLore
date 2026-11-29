@@ -129,13 +129,13 @@ function renderHome(view) {
   `;
   const types = [
     { kind: "item", title: "物品", icon: "minecraft:diamond" },
-    { kind: "item", title: "方块", icon: "minecraft:grass_block" },
+    { kind: "item", title: "方块", icon: "minecraft:oak_planks", q: "方块" },
     { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
     { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
     { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
-    { kind: "item", title: "合成", icon: "minecraft:crafting_table" },
-    { kind: "item", title: "烧炼", icon: "minecraft:furnace" },
-    { kind: "item", title: "附魔", icon: "minecraft:enchanting_table" },
+    { kind: "lore", title: "合成", icon: "minecraft:crafting_table", q: "合成" },
+    { kind: "lore", title: "烧炼", icon: "minecraft:furnace", q: "烧炼" },
+    { kind: "lore", title: "附魔", icon: "minecraft:enchanting_table", q: "附魔" },
   ];
   const grid = $("#type-grid");
   for (const t of types) {
@@ -145,7 +145,8 @@ function renderHome(view) {
     btn.innerHTML = `${iconFor(t.icon)}<span>${escapeHtml(t.title)}</span>`;
     btn.onclick = () => {
       pushHistory("#/");
-      navigate(`#/browse/${t.kind}`);
+      if (t.q) navigate(`#/search?q=${encodeURIComponent(t.q)}`);
+      else navigate(`#/browse/${t.kind}`);
     };
     grid.appendChild(btn);
   }
@@ -257,7 +258,7 @@ function renderEntry(view, kind, id) {
 
   if (kind === "item") {
     body += `<section class="detail"><h3 class="section-h" style="margin-top:0">信息</h3>`;
-    if (e.durability) body += `<p>耐久度：<strong>${escapeHtml(String(e.durability))}</strong></p>`;
+    if (e.durability != null) body += `<p>耐久度：<strong>${escapeHtml(String(e.durability))}</strong></p>`;
     else body += `<p class="muted">耐久度：知识库未收录</p>`;
     body += `</section>`;
 

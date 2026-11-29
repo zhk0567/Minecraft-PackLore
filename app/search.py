@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import Any
 
-from app.db import cjk_expand
+from app.db import cjk_expand, query_terms
 
 
 def _fts_query(q: str) -> str:
@@ -31,11 +31,11 @@ def _fts_query(q: str) -> str:
     if other:
         parts.append(" AND ".join(other[:6]))
     if cjk:
-        head = cjk[:4]
-        tail = cjk[4:12]
+        head = cjk[:2]
+        tail = cjk[2:12]
         cjk_part = " AND ".join(head)
         if tail:
-            cjk_part = f"({cjk_part}) AND ({' OR '.join(tail)})"
+            cjk_part = f"({cjk_part}) OR ({' OR '.join(tail)})"
         parts.append(cjk_part)
     if not parts:
         return ""
@@ -108,15 +108,26 @@ def lookup_item(conn: sqlite3.Connection, q: str, limit: int = 20) -> list[dict[
     q = q.strip()
     if not q:
         return []
-    rows = conn.execute(
-        """
-        SELECT item_id, display_name FROM items
-        WHERE item_id LIKE ? OR display_name LIKE ?
-        LIMIT ?
-        """,
-        (f"%{q}%", f"%{q}%", limit),
-    ).fetchall()
-    return [{"item_id": r["item_id"], "display_name": r["display_name"]} for r in rows]
+    terms = query_terms(q)
+    seen: set[str] = set()
+    out: list[dict[str, str]] = []
+    for term in terms:
+        rows = conn.execute(
+            """
+            SELECT item_id, display_name FROM items
+            WHERE item_id LIKE ? OR display_name LIKE ?
+            LIMIT ?
+            """,
+            (f"%{term}%", f"%{term}%", limit),
+        ).fetchall()
+        for r in rows:
+            if r["item_id"] in seen:
+                continue
+            seen.add(r["item_id"])
+            out.append({"item_id": r["item_id"], "display_name": r["display_name"]})
+            if len(out) >= limit:
+                return out
+    return out
 
 
 def stats(conn: sqlite3.Connection) -> dict[str, Any]:

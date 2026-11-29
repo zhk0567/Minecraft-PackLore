@@ -4,6 +4,7 @@ const SOURCE_ICON = {
 const EXAMPLES = ["鞘翅", "下界要塞", "机制修改", "蜜蜂世界", "BOSS"];
 let currentEntryId = null;
 let wikiKind = "";
+let wikiHasList = false;
 
 async function fetchJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -42,20 +43,20 @@ function switchTab(name) {
 
 const CAT_TILES = [
   { kind: "item", title: "物品", icon: "minecraft:diamond" },
-  { kind: "item", title: "方块", icon: "minecraft:grass_block" },
+  { kind: "item", title: "方块", icon: "minecraft:oak_planks", q: "方块" },
   { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
   { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
   { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
-  { kind: "item", title: "合成", icon: "minecraft:crafting_table" },
-  { kind: "item", title: "烧炼", icon: "minecraft:furnace" },
-  { kind: "item", title: "附魔", icon: "minecraft:enchanting_table" },
+  { kind: "lore", title: "合成", icon: "minecraft:crafting_table", q: "合成" },
+  { kind: "lore", title: "烧炼", icon: "minecraft:furnace", q: "烧炼" },
+  { kind: "lore", title: "附魔", icon: "minecraft:enchanting_table", q: "附魔" },
 ];
 
 function bootCatGrid() {
   const grid = document.getElementById("cat-grid");
   if (!grid) return;
   grid.innerHTML = CAT_TILES.map(
-    (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}">
+    (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}" data-q="${escapeHtml(t.q || "")}">
       <img src="/api/icon?id=${encodeURIComponent(t.icon)}" alt="" width="48" height="48" />
       <span>${escapeHtml(t.title)}</span>
     </button>`
@@ -63,15 +64,17 @@ function bootCatGrid() {
   grid.querySelectorAll(".mw-cat").forEach((b) => {
     b.onclick = () => {
       wikiKind = b.dataset.kind || "";
-      document.getElementById("wiki-q").value = "";
+      document.getElementById("wiki-q").value = b.dataset.q || "";
       runWikiSearch().catch(console.error);
     };
   });
 }
 
 function showWikiHome() {
+  wikiHasList = false;
   document.getElementById("wiki-home").hidden = false;
   document.getElementById("wiki-results").hidden = true;
+  document.getElementById("wiki-results").innerHTML = "";
   document.getElementById("wiki-entry").hidden = true;
 }
 function setProviderUi(provider) {
@@ -174,7 +177,7 @@ async function openWikiEntry(id) {
       ${icon ? `<div class="ibox-icon"><img src="${escapeHtml(icon)}" alt="" /></div>` : ""}
       <table><tbody>${infoboxRows([
         ["类型", escapeHtml(kindLabel)],
-        ["耐久", e.durability != null ? String(e.durability) : "知识库未收录"],
+        ["耐久", e.kind === "item" ? (e.durability != null ? String(e.durability) : "知识库未收录") : ""],
         ["生成蛋", e.spawn_egg ? `<button type="button" class="wiki-jump" data-id="${escapeHtml(e.spawn_egg)}">${escapeHtml(e.spawn_egg)}</button>` : ""],
       ])}</tbody></table></div>`;
 
@@ -206,7 +209,7 @@ async function openWikiEntry(id) {
     box.innerHTML = `<div class="mw-article-main">${main}</div>${ibox}`;
     document.getElementById("wiki-back").onclick = () => {
       box.hidden = true;
-      if ((document.getElementById("wiki-results").innerHTML || "").trim()) {
+      if (wikiHasList && (document.getElementById("wiki-results").innerHTML || "").trim()) {
         document.getElementById("wiki-results").hidden = false;
       } else showWikiHome();
     };
@@ -232,6 +235,7 @@ function paintResultList(el, hits) {
   el.querySelectorAll("[data-open]").forEach((n) => {
     n.onclick = () => openWikiEntry(n.dataset.open);
   });
+  wikiHasList = Boolean(hits && hits.length);
 }
 
 async function runWikiSearch() {
@@ -265,7 +269,7 @@ async function refreshStats() {
     if (!h.db_exists) { el.innerHTML = `<span class="pill">知识库未构建</span>`; return; }
     const s = h.stats;
     el.innerHTML = `文档 ${s.total_docs}<br>物品名 ${s.items}${h.llm ? `<br>AI ${escapeHtml(h.llm.provider)}/${escapeHtml(h.llm.model)}` : ""}`;
-    built.textContent = s.meta?.built_at ? `索引 ${s.meta.built_at}` : "";
+    if (built) built.textContent = s.meta?.built_at ? `索引 ${s.meta.built_at}` : "";
     const hs = document.getElementById("wiki-home-stats");
     if (hs) hs.textContent = `本地索引 ${s.total_docs} 篇文档 · ${s.items} 个物品名。`;
   } catch (e) { el.innerHTML = `<span class="pill">${escapeHtml(e.message || e)}</span>`; }
@@ -276,7 +280,7 @@ document.querySelectorAll(".tab, .mw-top-link, .mw-logo").forEach((btn) => {
     if (btn.dataset.tab) {
       ev.preventDefault();
       switchTab(btn.dataset.tab);
-      if (btn.dataset.tab === "wiki" && btn.classList.contains("mw-logo")) showWikiHome();
+      if (btn.dataset.tab === "wiki" && (btn.classList.contains("mw-logo") || btn.textContent.trim() === "首页")) showWikiHome();
     }
   });
 });
@@ -306,6 +310,12 @@ document.getElementById("header-search").addEventListener("submit", (e) => {
   switchTab("wiki");
   wikiKind = "";
   runWikiSearch().catch(console.error);
+});
+document.getElementById("wiki-q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("header-search").requestSubmit();
+  }
 });
 document.getElementById("example-chips").innerHTML = EXAMPLES.map((x) => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join("");
 document.getElementById("example-chips").querySelectorAll(".chip").forEach((b) => {
