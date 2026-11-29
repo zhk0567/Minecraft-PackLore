@@ -5,6 +5,7 @@ Heybox CSP sets connect-src 'none'，数据必须内联：写入 src/data/。
 
 图标策略（browse / search / home）：
 - 尽量从 jar 贴图、模型 particle/layer0、父材料 id 解析真实图标；
+- 立方体类建筑方块优先等距 3D（与桌面 /api/icon 一致）；普通物品保持平面；
 - 仍无法解析的条目：从用户可见列表剔除，但保留 wiki_entries 深链；
 - 剔除清单写入 data/wiki/missing_icons.json 与 docs/MISSING_ICONS.md。
 """
@@ -68,12 +69,12 @@ def _ensure_pack_root(pack_root: Path) -> None:
     icons_mod.clear_icon_cache()
 
 
-def _try_icon_b64(item_id: str) -> str | None:
+def _try_icon_b64(item_id: str, *, allow_iso: bool = True) -> str | None:
     try:
         from app.icons import resolve_icon
 
-        # Heybox bulk export: skip isometric compose (too slow); flat / model textures suffice.
-        hit = resolve_icon(item_id, allow_iso=False)
+        # Cube-like blocks → isometric 3D; flat items stay 2D (resolve_icon decides).
+        hit = resolve_icon(item_id, allow_iso=allow_iso)
         if not hit:
             return None
         raw, _mime = hit

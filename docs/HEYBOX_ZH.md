@@ -85,6 +85,9 @@ npm run deploy -- --release-note "离线Wiki：任务分组、搜索、物品交
 
 仅补图标（可断点续跑）：`python ingest/rebuild_heybox_icons.py`（或 `ingest/patch_wiki_pix.py`）。
 
+将已有平面方块图标补渲为等距 3D（可断点续跑，不重跑全量）：`python ingest/upgrade_heybox_iso_icons.py`。  
+抽查单 id：`python ingest/upgrade_heybox_iso_icons.py --only betternether:nether_ruby_block --only minecraft:diamond_block`。
+
 ### 无图标条目策略
 
 - 尽量解析 jar 贴图、模型 `layer0`/`particle`、变体父材料回退（如 `acacia_planks_attic_roof` → 金合欢木板贴图）。
