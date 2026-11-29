@@ -2,13 +2,15 @@ const SOURCE_ICON = {
   ftbquests: "任", kubejs: "KJ", lang: "语", config: "配", recipe: "方", tag: "标", crash: "崩", mod_ondemand: "模",
 };
 const EXAMPLES = ["鞘翅", "下界要塞", "机制修改", "蜜蜂世界", "BOSS"];
-const BROWSE_PAGE = 16;
+const BROWSE_PAGE = 48;
+const TAB_PAGE = 72;
 const RECIPE_PREVIEW = 4;
 const LAZY_PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 let currentEntryId = null;
 let wikiKind = "";
+let wikiScope = "";
 let wikiHasList = false;
-let wikiBrowse = { offset: 0, hasMore: false, total: 0 };
+let wikiBrowse = { offset: 0, hasMore: false, total: 0, kind: "", scope: "", mode: "" };
 let wikiIconObserver = null;
 
 async function fetchJSON(url, opts) {
@@ -48,7 +50,7 @@ function switchTab(name) {
 
 const CAT_TILES = [
   { kind: "item", title: "物品", icon: "minecraft:diamond" },
-  { kind: "item", title: "方块", icon: "minecraft:oak_planks", q: "方块" },
+  { kind: "item", title: "方块", icon: "minecraft:oak_planks", scope: "blocks" },
   { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
   { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
   { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
@@ -61,7 +63,7 @@ function bootCatGrid() {
   const grid = document.getElementById("cat-grid");
   if (!grid) return;
   grid.innerHTML = CAT_TILES.map(
-    (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}" data-q="${escapeHtml(t.q || "")}">
+    (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}" data-q="${escapeHtml(t.q || "")}" data-scope="${escapeHtml(t.scope || "")}">
       <img src="/api/icon?id=${encodeURIComponent(t.icon)}" alt="" width="48" height="48" decoding="async" />
       <span>${escapeHtml(t.title)}</span>
     </button>`
@@ -69,6 +71,7 @@ function bootCatGrid() {
   grid.querySelectorAll(".mw-cat").forEach((b) => {
     b.onclick = () => {
       wikiKind = b.dataset.kind || "";
+      wikiScope = b.dataset.scope || "";
       document.getElementById("wiki-q").value = b.dataset.q || "";
       runWikiSearch().catch(console.error);
     };
@@ -77,10 +80,13 @@ function bootCatGrid() {
 
 function showWikiHome() {
   wikiHasList = false;
+  wikiKind = "";
+  wikiScope = "";
   document.getElementById("wiki-home").hidden = false;
   document.getElementById("wiki-results").hidden = true;
   document.getElementById("wiki-results").innerHTML = "";
   document.getElementById("wiki-entry").hidden = true;
+  document.querySelectorAll(".mw-side-link").forEach((x) => x.classList.remove("active"));
 }
 function setProviderUi(provider) {
   const isOllama = provider === "ollama";
@@ -292,13 +298,23 @@ async function openWikiEntry(id) {
     box.innerHTML = `<p>${escapeHtml(err.message || err)}</p>`;
   }
 }
+function itemChipHtml(h) {
+  const icon = h.icon
+    ? `<img class="pix lazy-icon" src="${LAZY_PLACEHOLDER}" data-src="${escapeHtml(h.icon)}" width="20" height="20" alt="" loading="lazy" decoding="async" />`
+    : `<span class="mw-chip-gap"></span>`;
+  return `<button type="button" class="mw-item-chip" data-open="${escapeHtml(h.id)}" title="${escapeHtml(h.id)}">
+        ${icon}<span class="mw-chip-name">${escapeHtml(h.title)}</span>
+      </button>`;
+}
 function resultRowHtml(h) {
+  // 搜索命中仍用稍大的行；创造栏浏览用 chip
+  if (wikiBrowse.mode === "grouped" || wikiBrowse.mode === "tab") return itemChipHtml(h);
   const icon = h.icon
     ? `<img class="pix lazy-icon" src="${LAZY_PLACEHOLDER}" data-src="${escapeHtml(h.icon)}" width="32" height="32" alt="" loading="lazy" decoding="async" />`
     : `<span></span>`;
   return `<button type="button" class="mw-result" data-open="${escapeHtml(h.id)}">
         ${icon}
-        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind)}</div></div>
+        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind || "")}</div></div>
       </button>`;
 }
 function bindResultClicks(el) {
@@ -317,7 +333,7 @@ function paintResultList(el, hits, opts = {}) {
     el.insertAdjacentHTML("beforeend", rows);
   }
   if (hasMore) {
-    const shown = el.querySelectorAll(".mw-result").length;
+    const shown = el.querySelectorAll(".mw-result, .mw-item-chip").length;
     el.insertAdjacentHTML(
       "beforeend",
       `<button type="button" class="mw-more" id="wiki-more">加载更多${total ? `（${shown} / ${total}）` : ""}</button>`
@@ -326,7 +342,79 @@ function paintResultList(el, hits, opts = {}) {
   }
   bindResultClicks(el);
   observeWikiIcons(el);
-  wikiHasList = el.querySelectorAll(".mw-result").length > 0;
+  wikiHasList = el.querySelectorAll(".mw-result, .mw-item-chip").length > 0;
+}
+
+function paintGroupedBrowse(el, groups) {
+  if (!groups?.length) {
+    el.innerHTML = `<p class="muted">无条目</p>`;
+    wikiHasList = false;
+    return;
+  }
+  const toc = `<nav class="mw-wiki-toc" aria-label="分类目录">${groups
+    .map(
+      (g) =>
+        `<a class="mw-wiki-toc-link" href="#sec-${escapeHtml(g.id)}">${escapeHtml(g.title)}<span>${g.total || 0}</span></a>`
+    )
+    .join("")}</nav>`;
+  const body = groups
+    .map((g) => {
+      const chips = (g.entries || []).map(itemChipHtml).join("");
+      const more = g.has_more
+        ? `<button type="button" class="mw-more mw-tab-more" data-tab="${escapeHtml(g.id)}">展开「${escapeHtml(g.title)}」更多（${g.total}）</button>`
+        : "";
+      return `<section class="mw-browse-group" id="sec-${escapeHtml(g.id)}" data-tab="${escapeHtml(g.id)}">
+        <h2 class="mw-browse-group-title">${escapeHtml(g.title)}<span class="mw-group-count">${g.total || 0}</span></h2>
+        <div class="mw-item-cols">${chips}</div>${more}
+      </section>`;
+    })
+    .join("");
+  el.innerHTML = toc + body;
+  el.querySelectorAll(".mw-wiki-toc-link").forEach((a) => {
+    a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const id = a.getAttribute("href")?.slice(1);
+      const target = id ? document.getElementById(id) : null;
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+  el.querySelectorAll(".mw-tab-more").forEach((btn) => {
+    btn.onclick = () => expandBrowseTab(btn.dataset.tab).catch(console.error);
+  });
+  bindResultClicks(el);
+  observeWikiIcons(el);
+  wikiHasList = true;
+}
+
+async function expandBrowseTab(tabId) {
+  const section = document.querySelector(`.mw-browse-group[data-tab="${CSS.escape(tabId)}"]`);
+  if (!section) return;
+  const cols = section.querySelector(".mw-item-cols");
+  const moreBtn = section.querySelector(".mw-tab-more");
+  if (moreBtn) {
+    moreBtn.disabled = true;
+    moreBtn.textContent = "加载中…";
+  }
+  const kind = wikiBrowse.kind || wikiKind || "item";
+  const scope = wikiBrowse.scope || wikiScope || "";
+  const shown = cols.querySelectorAll(".mw-item-chip").length;
+  const scopeQ = scope ? `&scope=${encodeURIComponent(scope)}` : "";
+  const data = await fetchJSON(
+    `/api/wiki/browse?kind=${encodeURIComponent(kind)}&tab=${encodeURIComponent(tabId)}&limit=${TAB_PAGE}&offset=${shown}${scopeQ}`
+  );
+  const entries = data.entries || [];
+  if (entries.length) cols.insertAdjacentHTML("beforeend", entries.map(itemChipHtml).join(""));
+  bindResultClicks(cols);
+  observeWikiIcons(cols);
+  if (moreBtn) {
+    if (data.has_more) {
+      moreBtn.disabled = false;
+      const now = cols.querySelectorAll(".mw-item-chip").length;
+      moreBtn.textContent = `继续加载（${now} / ${data.total || now}）`;
+    } else {
+      moreBtn.remove();
+    }
+  }
 }
 
 async function loadBrowsePage(append) {
@@ -341,13 +429,23 @@ async function loadBrowsePage(append) {
     }
   }
   const kind = wikiBrowse.kind || wikiKind;
+  const scope = wikiBrowse.scope || wikiScope || "";
+  const tab = wikiBrowse.tab || "";
+  const scopeQ = scope ? `&scope=${encodeURIComponent(scope)}` : "";
+  const tabQ = tab ? `&tab=${encodeURIComponent(tab)}` : "";
   const data = await fetchJSON(
-    `/api/wiki/browse?kind=${encodeURIComponent(kind)}&limit=${BROWSE_PAGE}&offset=${offset}`
+    `/api/wiki/browse?kind=${encodeURIComponent(kind)}&limit=${BROWSE_PAGE}&offset=${offset}${scopeQ}${tabQ}`
   );
+  wikiBrowse.mode = data.mode || "flat";
+  wikiBrowse.total = data.total || 0;
+  if (data.mode === "grouped") {
+    paintGroupedBrowse(el, data.groups || []);
+    wikiBrowse.hasMore = false;
+    return;
+  }
   const entries = data.entries || [];
   wikiBrowse.offset = offset + entries.length;
   wikiBrowse.hasMore = Boolean(data.has_more);
-  wikiBrowse.total = data.total || 0;
   paintResultList(el, entries, {
     append,
     hasMore: wikiBrowse.hasMore,
@@ -374,13 +472,21 @@ async function runWikiSearch() {
   el.hidden = false;
   el.innerHTML = `<p class="muted">检索中…</p>`;
   if (!q) {
-    wikiBrowse = { offset: 0, hasMore: false, total: 0, kind: wikiKind };
+    wikiBrowse = {
+      offset: 0,
+      hasMore: false,
+      total: 0,
+      kind: wikiKind,
+      scope: wikiScope,
+      mode: "",
+      tab: "",
+    };
     await loadBrowsePage(false);
     return;
   }
   const kindQ = wikiKind ? `&kind=${encodeURIComponent(wikiKind)}` : "";
-  const data = await fetchJSON(`/api/wiki/search?q=${encodeURIComponent(q)}&limit=16${kindQ}`);
-  wikiBrowse = { offset: 0, hasMore: false, total: 0 };
+  const data = await fetchJSON(`/api/wiki/search?q=${encodeURIComponent(q)}&limit=24${kindQ}`);
+  wikiBrowse = { offset: 0, hasMore: false, total: 0, mode: "search" };
   paintResultList(el, data.hits || []);
 }
 async function refreshStats() {
@@ -427,6 +533,7 @@ document.querySelectorAll(".mw-side-link").forEach((b) => {
     if (b.dataset.kind) {
       switchTab("wiki");
       wikiKind = b.dataset.kind;
+      wikiScope = b.dataset.scope || "";
       document.getElementById("wiki-q").value = b.dataset.q || "";
       runWikiSearch().catch(console.error);
     }
@@ -436,6 +543,7 @@ document.getElementById("header-search").addEventListener("submit", (e) => {
   e.preventDefault();
   switchTab("wiki");
   wikiKind = "";
+  wikiScope = "";
   runWikiSearch().catch(console.error);
 });
 document.getElementById("wiki-q").addEventListener("keydown", (e) => {

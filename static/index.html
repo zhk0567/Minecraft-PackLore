@@ -4,20 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PackLore Wiki</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5.2.5/500.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5.2.5/600.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/manrope@5.2.5/700.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.2.5/chinese-simplified-400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.2.5/chinese-simplified-500.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.2.5/chinese-simplified-700.css" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <header class="mw-banner">
     <div class="mw-banner-inner">
       <a class="mw-logo" href="#wiki" data-tab="wiki">
-        <img src="/api/icon?id=minecraft:grass_block" alt="" class="pix" width="40" height="40" />
+        <img src="/api/icon?id=minecraft:grass_block" alt="" class="pix" width="42" height="42" />
         <span>
           <strong>PackLore Wiki</strong>
           <em>本机整合包百科</em>
         </span>
       </a>
       <nav class="mw-topnav" aria-label="主导航">
-        <button type="button" class="mw-top-link" data-tab="wiki">首页</button>
+        <button type="button" class="mw-top-link active" data-tab="wiki">首页</button>
         <button type="button" class="mw-top-link" data-tab="ask">智能问答</button>
         <button type="button" class="mw-top-link" data-tab="more">工具</button>
       </nav>
@@ -33,15 +39,15 @@
   <div class="mw-layout">
     <aside class="mw-sidebar" aria-label="常用页面">
       <p class="mw-side-title">常用页面</p>
-      <button type="button" class="mw-side-link" data-kind="item" data-icon="minecraft:diamond">物品</button>
-      <button type="button" class="mw-side-link" data-kind="item" data-icon="minecraft:oak_planks">方块</button>
-      <button type="button" class="mw-side-link" data-kind="mob" data-icon="minecraft:creeper_head">生物</button>
-      <button type="button" class="mw-side-link" data-kind="structure" data-icon="minecraft:chiseled_stone_bricks">结构</button>
-      <button type="button" class="mw-side-link" data-kind="lore" data-icon="minecraft:writable_book">机制说明</button>
+      <button type="button" class="mw-side-link" data-kind="item" data-icon="minecraft:diamond"><img class="pix" src="/api/icon?id=minecraft:diamond" alt="" width="18" height="18" decoding="async" /><span>物品</span></button>
+      <button type="button" class="mw-side-link" data-kind="item" data-scope="blocks" data-icon="minecraft:oak_planks"><img class="pix" src="/api/icon?id=minecraft:oak_planks" alt="" width="18" height="18" decoding="async" /><span>方块</span></button>
+      <button type="button" class="mw-side-link" data-kind="mob" data-icon="minecraft:creeper_head"><img class="pix" src="/api/icon?id=minecraft:creeper_head" alt="" width="18" height="18" decoding="async" /><span>生物</span></button>
+      <button type="button" class="mw-side-link" data-kind="structure" data-icon="minecraft:chiseled_stone_bricks"><img class="pix" src="/api/icon?id=minecraft:chiseled_stone_bricks" alt="" width="18" height="18" decoding="async" /><span>结构</span></button>
+      <button type="button" class="mw-side-link" data-kind="lore" data-icon="minecraft:writable_book"><img class="pix" src="/api/icon?id=minecraft:writable_book" alt="" width="18" height="18" decoding="async" /><span>机制说明</span></button>
       <p class="mw-side-title">工具</p>
-      <button type="button" class="mw-side-link" data-tab="ask">智能问答</button>
-      <button type="button" class="mw-side-link" data-tab="more" data-more="crash">崩溃助手</button>
-      <button type="button" class="mw-side-link" data-tab="more" data-more="settings">AI 设置</button>
+      <button type="button" class="mw-side-link" data-tab="ask"><img class="pix" src="/api/icon?id=minecraft:writable_book" alt="" width="18" height="18" decoding="async" /><span>智能问答</span></button>
+      <button type="button" class="mw-side-link" data-tab="more" data-more="crash"><img class="pix" src="/api/icon?id=minecraft:tnt" alt="" width="18" height="18" decoding="async" /><span>崩溃助手</span></button>
+      <button type="button" class="mw-side-link" data-tab="more" data-more="settings"><img class="pix" src="/api/icon?id=minecraft:redstone" alt="" width="18" height="18" decoding="async" /><span>AI 设置</span></button>
       <p id="stats" class="mw-side-meta"></p>
     </aside>
 
