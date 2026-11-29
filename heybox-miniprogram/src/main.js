@@ -142,7 +142,7 @@ function renderHome(view) {
   `;
   const types = [
     { kind: "item", title: "物品", icon: "minecraft:diamond" },
-    { kind: "item", title: "方块", icon: "minecraft:oak_planks", q: "方块" },
+    { kind: "item", title: "方块", icon: "minecraft:oak_planks", scope: "blocks" },
     { kind: "mob", title: "生物", icon: "minecraft:creeper_spawn_egg" },
     { kind: "structure", title: "结构", icon: "minecraft:chiseled_stone_bricks" },
     { kind: "lore", title: "机制说明", icon: "minecraft:writable_book" },
@@ -159,6 +159,7 @@ function renderHome(view) {
     btn.onclick = () => {
       pushHistory("#/");
       if (t.q) navigate(`#/search?q=${encodeURIComponent(t.q)}`);
+      else if (t.scope) navigate(`#/browse/${t.kind}?scope=${encodeURIComponent(t.scope)}`);
       else navigate(`#/browse/${t.kind}`);
     };
     grid.appendChild(btn);
@@ -175,11 +176,78 @@ function renderHome(view) {
   });
 }
 
-function renderBrowse(view, kind) {
+function renderGroupedBrowse(view, kind, groups, title) {
+  setTitle(title);
+  crumb([{ label: "首页", href: "#/" }, { label: title }]);
+  if (!groups?.length) {
+    view.innerHTML = `<p class="muted">无条目</p>`;
+    return;
+  }
+  const PREVIEW = 48;
+  view.innerHTML = groups
+    .map((g) => {
+      const all = g.entries || [];
+      const shown = all.slice(0, PREVIEW);
+      const chips = shown
+        .map((e) => {
+          const name = displayTitle(e, kind);
+          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconFor(e.id)}<span>${escapeHtml(name)}</span></button>`;
+        })
+        .join("");
+      const more =
+        all.length > PREVIEW
+          ? `<button type="button" class="mw-tab-more" data-tab="${escapeAttr(g.id)}">展开更多（${all.length}）</button>`
+          : "";
+      return `<section class="mw-browse-group" data-tab="${escapeAttr(g.id)}">
+        <h2 class="section-h">${escapeHtml(g.title)} <span class="meta">${all.length}</span></h2>
+        <div class="mw-item-cols" data-full="0">${chips}</div>${more}
+      </section>`;
+    })
+    .join("");
+  view.querySelectorAll(".mw-item-chip").forEach((btn) => {
+    btn.onclick = () => {
+      pushHistory(location.hash);
+      navigate(`#/e/${encodeURIComponent(kind)}/${encodeURIComponent(btn.dataset.id)}`);
+    };
+  });
+  view.querySelectorAll(".mw-tab-more").forEach((btn) => {
+    btn.onclick = () => {
+      const g = groups.find((x) => x.id === btn.dataset.tab);
+      const section = view.querySelector(`.mw-browse-group[data-tab="${CSS.escape(btn.dataset.tab)}"] .mw-item-cols`);
+      if (!g || !section) return;
+      section.innerHTML = (g.entries || [])
+        .map((e) => {
+          const name = displayTitle(e, kind);
+          return `<button type="button" class="mw-item-chip" data-id="${escapeAttr(e.id)}">${iconFor(e.id)}<span>${escapeHtml(name)}</span></button>`;
+        })
+        .join("");
+      section.querySelectorAll(".mw-item-chip").forEach((chip) => {
+        chip.onclick = () => {
+          pushHistory(location.hash);
+          navigate(`#/e/${encodeURIComponent(kind)}/${encodeURIComponent(chip.dataset.id)}`);
+        };
+      });
+      btn.remove();
+    };
+  });
+}
+
+function renderBrowse(view, kind, params = {}) {
   const labels = { item: "物品", mob: "生物", structure: "结构建筑", lore: "机制说明" };
+  const browse = dataRoot().browse || {};
+  const scope = params.scope || "";
+  if (kind === "item") {
+    const groups =
+      scope === "blocks"
+        ? browse.block_groups || browse.item_groups
+        : browse.item_groups;
+    if (groups?.length) {
+      renderGroupedBrowse(view, kind, groups, scope === "blocks" ? "方块" : "物品");
+      return;
+    }
+  }
   setTitle(labels[kind] || kind);
   crumb([{ label: "首页", href: "#/" }, { label: labels[kind] || kind }]);
-  const browse = dataRoot().browse || {};
   const key = kind === "item" ? "items" : kind === "mob" ? "mobs" : kind === "structure" ? "structures" : "lore";
   const list = browse[key] || [];
   view.innerHTML = `<div class="list" id="list"></div>`;
@@ -188,9 +256,8 @@ function renderBrowse(view, kind) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    const iconId = e.id;
     const title = displayTitle(e, kind);
-    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" ? iconFor(iconId) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
+    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" ? iconFor(e.id) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
       <div><div>${escapeHtml(title)}</div><div class="meta">${escapeHtml(e.group || e.id)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
@@ -379,7 +446,7 @@ async function render() {
     const { parts, params } = parseRoute();
     if (!parts.length) return renderHome(view);
     const [a, b, c] = parts;
-    if (a === "browse" && b) return renderBrowse(view, decodeURIComponent(b));
+    if (a === "browse" && b) return renderBrowse(view, decodeURIComponent(b), params);
     if (a === "search") return renderSearch(view, params.q || "");
     if (a === "e" && b && c) return renderEntry(view, decodeURIComponent(b), decodeURIComponent(c));
     return renderHome(view);
