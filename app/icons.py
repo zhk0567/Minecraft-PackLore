@@ -3,11 +3,26 @@
 from __future__ import annotations
 
 import os
+import threading
 import zipfile
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
 from config import PACK_ROOT
+
+_bytes_lock = threading.Lock()
+_bytes_cache: OrderedDict[str, tuple[bytes, str] | None] = OrderedDict()
+_jar_locks_guard = threading.Lock()
+_jar_locks: dict[str, threading.Lock] = {}
+_BYTES_CACHE_MAX = 4096
+
+# 1x1 transparent PNG used for misses (also cached per id)
+TRANSPARENT_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 def _candidates(item_id: str) -> list[str]:
@@ -37,12 +52,10 @@ def _discover_extra_jars(root: Path) -> list[Path]:
         if p.exists():
             jars.append(p)
 
-    # Fabric remapped client
     fabric = root / ".fabric" / "remappedJars"
     if fabric.exists():
         jars.extend(fabric.rglob("client*.jar"))
 
-    # Walk up looking for versions/1.20.1/1.20.1.jar (common launcher layout)
     cur = root
     for _ in range(5):
         versions = cur / "versions"
@@ -59,10 +72,10 @@ def _discover_extra_jars(root: Path) -> list[Path]:
 
 
 @lru_cache(maxsize=1)
-def _jar_index() -> dict[str, str]:
-    """texture_path_lower -> jar absolute path OR filesystem png path."""
+def _jar_index() -> dict[str, tuple[str, str | None]]:
+    """texture_path_lower -> (jar_or_png_path, zip_member_or_None)."""
     root = Path(str(PACK_ROOT)) if str(PACK_ROOT) else None
-    index: dict[str, str] = {}
+    index: dict[str, tuple[str, str | None]] = {}
     if not root or not root.exists():
         return index
 
@@ -83,7 +96,7 @@ def _jar_index() -> dict[str, str]:
                 for name in zf.namelist():
                     norm = name.replace("\\", "/")
                     if "/textures/" in norm and norm.endswith(".png"):
-                        index.setdefault(norm.lower(), str(jar))
+                        index.setdefault(norm.lower(), (key, name))
         except Exception:
             continue
 
@@ -94,34 +107,72 @@ def _jar_index() -> dict[str, str]:
                 rel = png.relative_to(root / "kubejs")
             except Exception:
                 continue
-            key = str(rel).replace("\\", "/").lower()
-            if not key.startswith("assets/"):
-                key = "assets/" + key
-            index.setdefault(key, str(png))
+            tex = str(rel).replace("\\", "/").lower()
+            if not tex.startswith("assets/"):
+                tex = "assets/" + tex
+            index.setdefault(tex, (str(png), None))
     return index
 
 
-def resolve_icon(item_id: str) -> tuple[bytes, str] | None:
+def _lock_for(path: str) -> threading.Lock:
+    with _jar_locks_guard:
+        lock = _jar_locks.get(path)
+        if lock is None:
+            lock = threading.Lock()
+            _jar_locks[path] = lock
+        return lock
+
+
+def _read_hit(hit: tuple[str, str | None]) -> tuple[bytes, str] | None:
+    path, member = hit
+    p = Path(path)
+    if member is None:
+        if p.suffix.lower() == ".png" and p.is_file():
+            return p.read_bytes(), "image/png"
+        return None
+    lock = _lock_for(path)
+    with lock:
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                return zf.read(member), "image/png"
+        except Exception:
+            return None
+
+
+def _resolve_uncached(item_id: str) -> tuple[bytes, str] | None:
     idx = _jar_index()
     if not idx:
         return None
     for cand in _candidates(item_id):
-        key = cand.lower()
-        hit = idx.get(key)
+        hit = idx.get(cand.lower())
         if not hit:
             continue
-        p = Path(hit)
-        if p.suffix.lower() == ".png" and p.is_file():
-            return p.read_bytes(), "image/png"
-        if p.suffix.lower() == ".jar":
-            try:
-                with zipfile.ZipFile(p, "r") as zf:
-                    for name in zf.namelist():
-                        if name.replace("\\", "/").lower() == key:
-                            return zf.read(name), "image/png"
-            except Exception:
-                continue
+        data = _read_hit(hit)
+        if data:
+            return data
     return None
+
+
+def resolve_icon(item_id: str) -> tuple[bytes, str] | None:
+    key = (item_id or "").strip()
+    if not key:
+        return None
+    with _bytes_lock:
+        cached = _bytes_cache.get(key)
+        if key in _bytes_cache:
+            _bytes_cache.move_to_end(key)
+            return cached
+    data = _resolve_uncached(key)
+    with _bytes_lock:
+        if key in _bytes_cache:
+            _bytes_cache.move_to_end(key)
+            _bytes_cache[key] = data
+            return data
+        _bytes_cache[key] = data
+        _bytes_cache.move_to_end(key)
+        while len(_bytes_cache) > _BYTES_CACHE_MAX:
+            _bytes_cache.popitem(last=False)
+    return data
 
 
 def icon_url(item_id: str) -> str:
@@ -130,5 +181,11 @@ def icon_url(item_id: str) -> str:
     return f"/api/icon?id={quote(item_id, safe=':')}"
 
 
+def warmup_icon_index() -> None:
+    threading.Thread(target=_jar_index, name="packlore-icon-index", daemon=True).start()
+
+
 def clear_icon_cache() -> None:
     _jar_index.cache_clear()
+    with _bytes_lock:
+        _bytes_cache.clear()

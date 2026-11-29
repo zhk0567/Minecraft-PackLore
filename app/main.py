@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.db import connect
-from app.icons import icon_url, resolve_icon
+from app.icons import TRANSPARENT_PNG, icon_url, resolve_icon, warmup_icon_index
 from app.llm_settings import (
     active_llm,
     list_ollama_models,
@@ -27,11 +28,17 @@ from app.llm_settings import (
 )
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
-from app.wiki import wiki_browse, wiki_get, wiki_search
+from app.wiki import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
 from config import DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
 
-app = FastAPI(title="Minecraft PackLore", version="0.2.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    warmup_icon_index()
+    yield
+
+
+app = FastAPI(title="Minecraft PackLore", version="0.2.0", lifespan=lifespan)
 STATIC = ROOT / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
@@ -187,19 +194,21 @@ def api_items(q: str, limit: int = 20):
         conn.close()
 
 
+_ICON_HIT_CACHE = "public, max-age=604800, immutable"
+_ICON_MISS_CACHE = "public, max-age=86400"
+
+
 @app.get("/api/icon")
 def api_icon(id: str = Query(..., min_length=3)):
     data = resolve_icon(id)
     if not data:
-        # 1x1 transparent PNG
-        transparent = (
-            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-            b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
-            b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        return Response(
+            TRANSPARENT_PNG,
+            media_type="image/png",
+            headers={"Cache-Control": _ICON_MISS_CACHE},
         )
-        return Response(transparent, media_type="image/png", headers={"Cache-Control": "public, max-age=60"})
     body, ctype = data
-    return Response(body, media_type=ctype, headers={"Cache-Control": "public, max-age=86400"})
+    return Response(body, media_type=ctype, headers={"Cache-Control": _ICON_HIT_CACHE})
 
 
 @app.get("/api/quests/overview")
@@ -276,7 +285,7 @@ class AskBody(BaseModel):
 @app.get("/api/wiki/search")
 def api_wiki_search(
     q: str = Query(..., min_length=1),
-    limit: int = Query(40, ge=1, le=100),
+    limit: int = Query(24, ge=1, le=60),
     kind: str | None = None,
 ):
     conn = _conn()
@@ -298,11 +307,23 @@ def api_wiki_entry(id: str = Query(..., min_length=1)):
         conn.close()
 
 
+@app.get("/api/wiki/image")
+def api_wiki_image(path: str = Query(..., min_length=1)):
+    image_path = resolve_wiki_image_path(path)
+    if not image_path:
+        raise HTTPException(404, detail="图片未找到")
+    return FileResponse(image_path)
+
+
 @app.get("/api/wiki/browse")
-def api_wiki_browse(kind: str = Query("item"), limit: int = Query(120, ge=1, le=500)):
+def api_wiki_browse(
+    kind: str = Query("item"),
+    limit: int = Query(16, ge=1, le=40),
+    offset: int = Query(0, ge=0),
+):
     conn = _conn()
     try:
-        return {"entries": wiki_browse(conn, kind, limit=limit)}
+        return wiki_browse(conn, kind, limit=limit, offset=offset)
     finally:
         conn.close()
 

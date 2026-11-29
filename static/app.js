@@ -2,9 +2,14 @@ const SOURCE_ICON = {
   ftbquests: "任", kubejs: "KJ", lang: "语", config: "配", recipe: "方", tag: "标", crash: "崩", mod_ondemand: "模",
 };
 const EXAMPLES = ["鞘翅", "下界要塞", "机制修改", "蜜蜂世界", "BOSS"];
+const BROWSE_PAGE = 16;
+const RECIPE_PREVIEW = 4;
+const LAZY_PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 let currentEntryId = null;
 let wikiKind = "";
 let wikiHasList = false;
+let wikiBrowse = { offset: 0, hasMore: false, total: 0 };
+let wikiIconObserver = null;
 
 async function fetchJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -57,7 +62,7 @@ function bootCatGrid() {
   if (!grid) return;
   grid.innerHTML = CAT_TILES.map(
     (t) => `<button type="button" class="mw-cat" data-kind="${t.kind}" data-q="${escapeHtml(t.q || "")}">
-      <img src="/api/icon?id=${encodeURIComponent(t.icon)}" alt="" width="48" height="48" />
+      <img src="/api/icon?id=${encodeURIComponent(t.icon)}" alt="" width="48" height="48" decoding="async" />
       <span>${escapeHtml(t.title)}</span>
     </button>`
   ).join("");
@@ -140,7 +145,7 @@ function renderItems(el, items) {
   if (!items?.length) { el.innerHTML = ""; return; }
   el.innerHTML = items.map((it) => `
     <article class="item-card" title="${escapeHtml(it.item_id)}">
-      <img src="${escapeHtml(it.icon || `/api/icon?id=${encodeURIComponent(it.item_id)}`)}" alt="" loading="lazy" />
+      <img src="${escapeHtml(it.icon || `/api/icon?id=${encodeURIComponent(it.item_id)}`)}" alt="" loading="lazy" decoding="async" />
       <strong>${escapeHtml(it.display_name)}</strong>
       <button type="button" class="chip open-wiki" data-id="${escapeHtml(it.item_id)}">打开词条</button>
     </article>`).join("");
@@ -158,6 +163,68 @@ function infoboxRows(rows) {
     .filter((r) => r[1] != null && r[1] !== "")
     .map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${v}</td></tr>`)
     .join("");
+}
+
+function ensureWikiIconObserver() {
+  if (wikiIconObserver) return wikiIconObserver;
+  wikiIconObserver = new IntersectionObserver((entries, obs) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      const img = entry.target;
+      const src = img.dataset.src;
+      if (src && img.src !== src) img.src = src;
+      obs.unobserve(img);
+    });
+  }, { rootMargin: "200px 0px" });
+  return wikiIconObserver;
+}
+
+function observeWikiIcons(scope) {
+  const root = scope || document;
+  const observer = ensureWikiIconObserver();
+  root.querySelectorAll("img.lazy-icon[data-src]").forEach((img) => observer.observe(img));
+}
+
+function renderRecipeSection(title, recipes, total, key) {
+  const list = recipes || [];
+  if (!list.length) return `<h2 class="mw-h2">${title}</h2><p class="muted">暂无。</p>`;
+  const preview = list.slice(0, RECIPE_PREVIEW).map(recipeHtml).join("");
+  if (list.length <= RECIPE_PREVIEW && total <= list.length) {
+    return `<h2 class="mw-h2">${title}</h2>${preview}`;
+  }
+  const rest = list.slice(RECIPE_PREVIEW).map(recipeHtml).join("");
+  const remaining = Math.max((total || list.length) - RECIPE_PREVIEW, 0);
+  const label = remaining > 0 ? `展开其余 ${remaining} 条` : "展开其余内容";
+  return `<h2 class="mw-h2">${title}</h2>${preview}<details class="advanced" data-expand="${key}"><summary>${label}</summary>${rest || `<p class="muted">更多记录未加载。</p>`}</details>`;
+}
+
+function renderWikiImages(images, opts = {}) {
+  const title = opts.title || "示意图 / 图片";
+  const list = Array.isArray(images) ? images.filter((x) => x?.url) : [];
+  if (!list.length) {
+    return `<section class="wiki-media">
+      <h2 class="mw-h2">${escapeHtml(title)}</h2>
+      <div class="wiki-media-empty" role="status">暂无可用图片，本地索引将优先展示生成蛋、掉落物或已收录截图。</div>
+    </section>`;
+  }
+  return `<section class="wiki-media">
+    <h2 class="mw-h2">${escapeHtml(title)}</h2>
+    <div class="wiki-media-grid">
+      ${list.map((img) => `
+        <figure class="wiki-media-card">
+          <img
+            src="${escapeHtml(img.url)}"
+            alt="${escapeHtml(img.label || "词条图片")}"
+            loading="lazy"
+            decoding="async"
+            width="${Number(img.width) || 320}"
+            height="${Number(img.height) || 180}"
+          />
+          <figcaption>${escapeHtml(img.label || "")}</figcaption>
+        </figure>
+      `).join("")}
+    </div>
+  </section>`;
 }
 
 async function openWikiEntry(id) {
@@ -186,17 +253,19 @@ async function openWikiEntry(id) {
       <p><button type="button" class="primary" id="ask-about-entry">针对此词条提问</button></p>`;
 
     if (e.kind === "item") {
-      main += `<h2 class="mw-h2">获取 / 合成</h2>` + ((e.crafted_by || []).map(recipeHtml).join("") || `<p class="muted">未找到以该物品为产出的配方。</p>`);
-      main += `<h2 class="mw-h2">用作材料</h2>` + ((e.used_in || []).map(recipeHtml).join("") || `<p class="muted">暂无。</p>`);
+      main += renderRecipeSection("获取 / 合成", e.crafted_by || [], e.crafted_by_total || 0, "crafted-by");
+      main += renderRecipeSection("用作材料", e.used_in || [], e.used_in_total || 0, "used-in");
       if (e.loot_tables?.length) main += `<h2 class="mw-h2">出现于战利品表</h2><p>${e.loot_tables.map((x) => escapeHtml(x)).join("、")}</p>`;
       if (e.lore?.length) {
         main += `<h2 class="mw-h2">相关说明</h2>` + e.lore.slice(0, 4).map((s) => `<p><strong>${escapeHtml(s.title || "")}</strong></p><p style="white-space:pre-wrap">${escapeHtml(s.text || "")}</p>`).join("");
       }
     } else if (e.kind === "mob") {
       const kv = e.lore_kv || {};
+      main += renderWikiImages(e.images, { title: "示意图 / 图片" });
       main += `<h2 class="mw-h2">信息</h2>` + (Object.keys(kv).length ? Object.entries(kv).map(([k, v]) => `<p><strong>${escapeHtml(k)}</strong>：${escapeHtml(v)}</p>`).join("") : `<p class="muted">暂无结构化属性</p>`);
       if (e.loot_item_links?.length) main += `<h2 class="mw-h2">掉落</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
     } else if (e.kind === "structure") {
+      main += renderWikiImages(e.images, { title: "示意图 / 图片" });
       main += `<h2 class="mw-h2">概述</h2><p>${escapeHtml(e.notes || "知识库未收录更多说明。")}</p>`;
       if (e.mob_links?.length) main += `<h2 class="mw-h2">相关生物</h2><p>` + e.mob_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
       if (e.loot_item_links?.length) main += `<h2 class="mw-h2">战利品</h2><p>` + e.loot_item_links.map((x) => `<button type="button" class="wiki-jump" data-id="${escapeHtml(x.id)}">${escapeHtml(x.title)}</button>`).join(" · ") + `</p>`;
@@ -223,19 +292,71 @@ async function openWikiEntry(id) {
     box.innerHTML = `<p>${escapeHtml(err.message || err)}</p>`;
   }
 }
-function paintResultList(el, hits) {
-  el.innerHTML = (hits || [])
-    .map(
-      (h) => `<button type="button" class="mw-result" data-open="${escapeHtml(h.id)}">
-        ${h.icon ? `<img class="pix" src="${escapeHtml(h.icon)}" width="32" height="32" alt="" />` : `<span></span>`}
+function resultRowHtml(h) {
+  const icon = h.icon
+    ? `<img class="pix lazy-icon" src="${LAZY_PLACEHOLDER}" data-src="${escapeHtml(h.icon)}" width="32" height="32" alt="" loading="lazy" decoding="async" />`
+    : `<span></span>`;
+  return `<button type="button" class="mw-result" data-open="${escapeHtml(h.id)}">
+        ${icon}
         <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind)}</div></div>
-      </button>`
-    )
-    .join("") || `<p class="muted">无条目</p>`;
+      </button>`;
+}
+function bindResultClicks(el) {
   el.querySelectorAll("[data-open]").forEach((n) => {
     n.onclick = () => openWikiEntry(n.dataset.open);
   });
-  wikiHasList = Boolean(hits && hits.length);
+}
+function paintResultList(el, hits, opts = {}) {
+  const { append = false, hasMore = false, total = 0 } = opts;
+  const prevMore = el.querySelector("#wiki-more");
+  if (prevMore) prevMore.remove();
+  const rows = (hits || []).map(resultRowHtml).join("");
+  if (!append) {
+    el.innerHTML = rows || `<p class="muted">无条目</p>`;
+  } else if (rows) {
+    el.insertAdjacentHTML("beforeend", rows);
+  }
+  if (hasMore) {
+    const shown = el.querySelectorAll(".mw-result").length;
+    el.insertAdjacentHTML(
+      "beforeend",
+      `<button type="button" class="mw-more" id="wiki-more">加载更多${total ? `（${shown} / ${total}）` : ""}</button>`
+    );
+    document.getElementById("wiki-more").onclick = () => loadMoreBrowse().catch(console.error);
+  }
+  bindResultClicks(el);
+  observeWikiIcons(el);
+  wikiHasList = el.querySelectorAll(".mw-result").length > 0;
+}
+
+async function loadBrowsePage(append) {
+  const el = document.getElementById("wiki-results");
+  const offset = append ? wikiBrowse.offset : 0;
+  if (!append) el.innerHTML = `<p class="muted">检索中…</p>`;
+  else {
+    const more = document.getElementById("wiki-more");
+    if (more) {
+      more.disabled = true;
+      more.textContent = "加载中…";
+    }
+  }
+  const data = await fetchJSON(
+    `/api/wiki/browse?kind=${encodeURIComponent(wikiKind)}&limit=${BROWSE_PAGE}&offset=${offset}`
+  );
+  const entries = data.entries || [];
+  wikiBrowse.offset = offset + entries.length;
+  wikiBrowse.hasMore = Boolean(data.has_more);
+  wikiBrowse.total = data.total || 0;
+  paintResultList(el, entries, {
+    append,
+    hasMore: wikiBrowse.hasMore,
+    total: wikiBrowse.total,
+  });
+}
+
+async function loadMoreBrowse() {
+  if (!wikiBrowse.hasMore) return;
+  await loadBrowsePage(true);
 }
 
 async function runWikiSearch() {
@@ -252,12 +373,13 @@ async function runWikiSearch() {
   el.hidden = false;
   el.innerHTML = `<p class="muted">检索中…</p>`;
   if (!q) {
-    const data = await fetchJSON(`/api/wiki/browse?kind=${encodeURIComponent(wikiKind)}&limit=80`);
-    paintResultList(el, data.entries || []);
+    wikiBrowse = { offset: 0, hasMore: false, total: 0 };
+    await loadBrowsePage(false);
     return;
   }
   const kindQ = wikiKind ? `&kind=${encodeURIComponent(wikiKind)}` : "";
-  const data = await fetchJSON(`/api/wiki/search?q=${encodeURIComponent(q)}&limit=40${kindQ}`);
+  const data = await fetchJSON(`/api/wiki/search?q=${encodeURIComponent(q)}&limit=16${kindQ}`);
+  wikiBrowse = { offset: 0, hasMore: false, total: 0 };
   paintResultList(el, data.hits || []);
 }
 async function refreshStats() {
