@@ -20,7 +20,7 @@ from app.search import lookup_item, search_docs, stats
 from config import DB_PATH, HOST, PORT
 from ingest.crash import analyze_crash_text
 
-app = FastAPI(title="乌托邦整合包 AI 知识站", version="0.1.0")
+app = FastAPI(title="PackLore", version="0.1.0")
 STATIC = ROOT / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 

@@ -12,7 +12,7 @@ from app.search import lookup_item, search_docs
 from config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 
 
-SYSTEM_PROMPT = """你是「乌托邦探险之旅」Minecraft 整合包的本地知识助手。
+SYSTEM_PROMPT = """你是 PackLore：Minecraft 整合包本地知识助手（当前索引来自用户本机整合包数据）。
 规则：
 1. 只能根据用户问题和提供的【知识库检索结果】作答；不要编造模组机制、配方或任务。
 2. 若检索结果不足以回答，明确说「知识库未收录」并说明缺什么。
