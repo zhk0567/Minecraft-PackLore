@@ -721,7 +721,15 @@ function renderSearch(view, q) {
     btn.type = "button";
     btn.className = "row";
     const kLabel = kindLabel(e.kind);
-    btn.innerHTML = `<div class="badge">${escapeHtml(kLabel.slice(0, 2))}</div>
+    const kind = e.kind;
+    const entry = (dataRoot().entries || {})[e.id] || e;
+    const showIcon = kind === "item" || kind === "mob" || kind === "structure";
+    // 与 browse 列表一致：有真实图标则用 pix，否则 lore 等用文字徽章
+    btn.innerHTML = `<div class="badge-wrap">${
+      showIcon
+        ? iconForEntry(entry, e.id)
+        : `<div class="badge">${escapeHtml((kLabel || "?").slice(0, 2))}</div>`
+    }</div>
       <div><div>${escapeHtml(displayTitle(e))}</div><div class="meta">${escapeHtml(kLabel)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
