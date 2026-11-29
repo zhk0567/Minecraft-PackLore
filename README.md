@@ -30,6 +30,21 @@ Open http://127.0.0.1:8787
 
 **Desktop AI** (RAG ask tab): defaults to **local Ollama** (`qwen3:8b`). Switch to DeepSeek and paste an API key in the **AI 设置** tab (saved to `data/llm_settings.json`, gitignored). See `data/llm_settings.example.json` and `.env.example`.
 
+## Smoke check (Windows PowerShell)
+
+Use this before browse/UI tests to avoid startup race or port-collision failures:
+
+```powershell
+Set-Location -LiteralPath "F:\commercial\杂\packlore"
+powershell -ExecutionPolicy Bypass -File .\scripts\smoke.ps1
+```
+
+Behavior:
+- verify current directory is repo root
+- only start server when `127.0.0.1:8787` is not already listening
+- check `GET /api/health`
+- run minimal browse smoke: `GET /api/wiki/browse?kind=item&limit=1` (safe for empty groups)
+
 ## Legal
 
 | OK | Not OK |
