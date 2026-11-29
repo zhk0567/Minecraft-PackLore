@@ -34,6 +34,19 @@ function escapeHtml(s) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 }
+function prettyId(id) {
+  const name = String(id || "").split(":").pop() || String(id || "");
+  return name.replace(/_/g, " ");
+}
+function displayTitle(e, kind) {
+  const t = String(e?.title || "").trim();
+  const k = kind || e?.kind;
+  if (!t) return prettyId(e?.id);
+  if (k === "lore" || k === "structure" || k === "mob") return t;
+  if (/找到|抵达|也许|群系|需要|可以|击败|获得|按下/.test(t)) return prettyId(e?.id);
+  if (/[\u4e00-\u9fff]/.test(t) && t.length > 12) return prettyId(e?.id);
+  return t;
+}
 function escapeAttr(s) {
   return escapeHtml(s).replaceAll('"', "&quot;");
 }
@@ -107,7 +120,7 @@ function recipeBlock(r, nameOf) {
 
 function nameOf(id) {
   const e = dataRoot().entries[id];
-  return e?.title || String(id).split(":").pop();
+  return e ? displayTitle(e) : prettyId(id);
 }
 
 function renderHome(view) {
@@ -176,8 +189,9 @@ function renderBrowse(view, kind) {
     btn.type = "button";
     btn.className = "row";
     const iconId = e.id;
-    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" ? iconFor(iconId) : `<div class="badge">${escapeHtml((e.title || "?").slice(0, 1))}</div>`}</div>
-      <div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(e.group || e.id)}</div></div>`;
+    const title = displayTitle(e, kind);
+    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" ? iconFor(iconId) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
+      <div><div>${escapeHtml(title)}</div><div class="meta">${escapeHtml(e.group || e.id)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
       navigate(`#/e/${encodeURIComponent(kind)}/${encodeURIComponent(e.id)}`);
@@ -216,7 +230,7 @@ function renderSearch(view, q) {
     btn.className = "row";
     const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "说明" }[e.kind] || e.kind;
     btn.innerHTML = `<div class="badge">${escapeHtml(kindLabel.slice(0, 2))}</div>
-      <div><div>${escapeHtml(e.title)}</div><div class="meta">${escapeHtml(kindLabel)}</div></div>`;
+      <div><div>${escapeHtml(displayTitle(e))}</div><div class="meta">${escapeHtml(kindLabel)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
       navigate(`#/e/${encodeURIComponent(e.kind)}/${encodeURIComponent(e.id)}`);
@@ -234,11 +248,12 @@ function renderEntry(view, kind, id) {
     return;
   }
   kind = e.kind || kind;
-  setTitle(e.title || id);
+  const title = displayTitle(e, kind);
+  setTitle(title || id);
   crumb([
     { label: "首页", href: "#/" },
     { label: { item: "物品", mob: "生物", structure: "结构", lore: "说明" }[kind] || kind, href: `#/browse/${kind}` },
-    { label: e.title || id },
+    { label: title || id },
   ]);
 
   const iconId = e.spawn_egg || (kind === "item" ? e.id : null);
@@ -246,15 +261,15 @@ function renderEntry(view, kind, id) {
   let body = `
     <div class="entry-layout">
     <div class="infobox">
-      <div class="ibox-title">${escapeHtml(e.title || id)}</div>
-      <div class="ibox-icon">${iconId ? iconFor(iconId) : `<div class="item-glyph">${escapeHtml((e.title || "?").slice(0, 1))}</div>`}</div>
+      <div class="ibox-title">${escapeHtml(title || id)}</div>
+      <div class="ibox-icon">${iconId ? iconFor(iconId) : `<div class="item-glyph">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
       <table><tbody>
         <tr><th>类型</th><td>${escapeHtml(kindLabel)}</td></tr>
         ${e.durability != null ? `<tr><th>耐久</th><td>${escapeHtml(String(e.durability))}</td></tr>` : ""}
       </tbody></table>
     </div>
     <div>
-    <h2 class="reader-title">${escapeHtml(e.title || id)}</h2>`;
+    <h2 class="reader-title">${escapeHtml(title || id)}</h2>`;
 
   if (kind === "item") {
     body += `<section class="detail"><h3 class="section-h" style="margin-top:0">信息</h3>`;

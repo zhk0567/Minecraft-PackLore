@@ -11,6 +11,13 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+/** Keep JSON ASCII so Heybox WebView charset (often not UTF-8) cannot mojibake CJK. */
+function jsonAscii(value) {
+  return JSON.stringify(value)
+    .replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`)
+    .replace(/</g, "\\u003c");
+}
+
 function packloreInlineData() {
   return {
     name: "packlore-inline-data",
@@ -19,7 +26,7 @@ function packloreInlineData() {
       if (!fs.existsSync(searchPath)) {
         return html;
       }
-      const payload = JSON.stringify({
+      const payload = jsonAscii({
         meta: fs.existsSync(path.join(dataDir, "meta.json"))
           ? readJson(path.join(dataDir, "meta.json"))
           : {},
@@ -30,7 +37,7 @@ function packloreInlineData() {
           ? readJson(path.join(dataDir, "wiki_icons.json"))
           : {},
       });
-      const tag = `<script>window.__PACKLORE_DATA__=${payload};</script>`;
+      const tag = `<script charset="utf-8">window.__PACKLORE_DATA__=${payload};</script>`;
       return html.replace("</head>", `${tag}\n</head>`);
     },
   };

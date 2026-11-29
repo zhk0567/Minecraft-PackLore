@@ -107,7 +107,12 @@ def build_wiki_entities(
         if not re.search(r"[\u4e00-\u9fff]", title):
             for sn in lore:
                 t = str(sn.get("title") or "").strip()
-                if re.search(r"[\u4e00-\u9fff]", t) and 1 < len(t) <= 24 and "：" not in t:
+                if (
+                    re.search(r"[\u4e00-\u9fff]", t)
+                    and 1 < len(t) <= 8
+                    and "：" not in t
+                    and not re.search(r"找到|抵达|也许|群系|需要|可以|击败|获得|按下", t)
+                ):
                     title = t
                     break
         entry = {
