@@ -48,6 +48,12 @@ export default defineConfig({
   base: "./",
   plugins: [packloreInlineData(), miniappManifest()],
   publicDir: path.join(__dirname, "public"),
+  // hb-sdk debugger CSP allowlists ws://localhost; keep HMR off 127.0.0.1 to avoid Problems noise.
+  server: {
+    hmr: {
+      host: "localhost",
+    },
+  },
   build: {
     outDir: path.join(__dirname, "dist"),
     emptyOutDir: true,

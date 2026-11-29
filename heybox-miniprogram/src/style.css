@@ -53,7 +53,14 @@ html, body { height: 100%; }
 }
 .crumb a { color: var(--link); text-decoration: none; }
 .crumb .sep { opacity: 0.5; margin: 0 0.15rem; }
-main { flex: 1; padding: 0.7rem 0.8rem; min-height: 0; }
+main {
+  flex: 1;
+  padding: 0.7rem 0.8rem;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
 .foot {
   text-align: center; color: var(--muted); font-size: 0.68rem;
   padding: 0.4rem 0.6rem calc(0.4rem + var(--safe-area-bottom));
@@ -67,34 +74,39 @@ main { flex: 1; padding: 0.7rem 0.8rem; min-height: 0; }
 .meta-line { margin-top: 0.25rem !important; font-size: 0.7rem !important; }
 .id-meta {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.12rem 0.45rem;
-  margin: 0.28rem 0 0;
-  padding: 0.28rem 0.4rem;
+  grid-template-columns: 1fr;
+  gap: 0.28rem;
+  margin: 0.35rem 0 0;
+  padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #f8faf8;
 }
 .id-meta > div {
   display: grid;
-  grid-template-columns: 2.6rem 1fr;
-  gap: 0.25rem;
-  align-items: baseline;
+  grid-template-columns: 4.2rem 1fr;
+  gap: 0.35rem;
+  align-items: start;
   min-width: 0;
 }
 .id-meta dt {
   margin: 0;
   color: var(--muted);
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 650;
+  line-height: 1.35;
 }
 .id-meta dd {
   margin: 0;
-  font-size: 0.66rem;
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.id-meta .pack-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
 }
 .search-box { display: flex; gap: 0.35rem; margin-bottom: 0.5rem; }
 .search-box input {
@@ -135,7 +147,7 @@ main { flex: 1; padding: 0.7rem 0.8rem; min-height: 0; }
 .mw-cat .pix { width: 32px; height: 32px; image-rendering: pixelated; }
 .mw-cat span { font-size: 0.68rem; text-align: center; line-height: 1.2; }
 
-/* Home: lock to one viewport — no page-level vertical scroll */
+/* Home: keep shell fixed; scroll only inside main so content is never clipped */
 body.route-home {
   overflow: hidden;
 }
@@ -147,23 +159,22 @@ body.route-home #app {
   overflow: hidden;
 }
 body.route-home main {
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  padding: 0.55rem 0.7rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.65rem 0.75rem;
 }
 body.route-home .foot {
   padding: 0.28rem 0.5rem calc(0.28rem + var(--safe-area-bottom));
   font-size: 0.62rem;
 }
-body.route-home .hero { margin-bottom: 0.28rem; flex-shrink: 0; }
-body.route-home .hero h2 { font-size: 0.98rem; }
-body.route-home .hero p { font-size: 0.72rem; }
-body.route-home .id-meta { margin-top: 0.2rem; padding: 0.22rem 0.35rem; }
+body.route-home .hero { margin-bottom: 0.4rem; }
+body.route-home .hero h2 { font-size: 1.02rem; }
+body.route-home .hero p { font-size: 0.74rem; }
 body.route-home .search-box,
-body.route-home .global-search { margin-bottom: 0.35rem; flex-shrink: 0; }
-body.route-home .section-h { margin: 0.3rem 0 0.28rem; flex-shrink: 0; }
-body.route-home .mw-catgrid { flex: 1; min-height: 0; align-content: start; }
+body.route-home .global-search { margin-bottom: 0.4rem; }
+body.route-home .section-h { margin: 0.35rem 0 0.3rem; }
+body.route-home .mw-catgrid { align-content: start; }
 .list { display: grid; gap: 0; }
 .mw-browse-group { margin: 0 0 0.85rem; }
 .mw-item-cols {

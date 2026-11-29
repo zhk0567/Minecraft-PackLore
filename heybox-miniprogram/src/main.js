@@ -45,6 +45,11 @@ function hasCjk(s) {
   return /[\u4e00-\u9fff]/.test(String(s || ""));
 }
 
+function clampInset(n, max) {
+  const v = Math.max(0, Number(n) || 0);
+  return Math.min(v, max);
+}
+
 async function applySafeAreaInsets() {
   const root = document.documentElement;
   const applyEnvFallback = () => {
@@ -56,32 +61,30 @@ async function applySafeAreaInsets() {
   };
   try {
     const info = await viewport.getWindowInfo();
-    const insets = info?.safeAreaInsets || info?.safeArea || {};
-    let top = Math.max(
-      0,
-      Number(insets?.top ?? info?.statusBarHeight ?? info?.safeArea?.top ?? 0) || 0
-    );
-    // Some hosts report safeArea as a rect (top≈0) while statusBarHeight is usable.
-    if (top <= 0 && info?.statusBarHeight) {
-      top = Math.max(0, Number(info.statusBarHeight) || 0);
+    const insetObj = info?.safeAreaInsets && typeof info.safeAreaInsets === "object" ? info.safeAreaInsets : null;
+    const area = info?.safeArea && typeof info.safeArea === "object" ? info.safeArea : null;
+    // Prefer explicit insets; avoid treating safeArea rect bottom/right edges as inset sizes.
+    let top = clampInset(insetObj?.top ?? info?.statusBarHeight ?? 0, 80);
+    if (top <= 0 && area && Number(area.top) > 0 && Number(area.top) < 120) {
+      top = clampInset(area.top, 80);
     }
     // iPhone WebView often omits env(safe-area-inset-*); keep header clear of the status bar.
     if (top <= 0 && /iPhone|iPad|iPod/i.test(navigator.userAgent || "")) {
       top = 47;
     }
-    const left = Math.max(0, Number(insets?.left ?? info?.safeArea?.left ?? 0) || 0);
-    const right = Math.max(
-      0,
-      Number(insets?.right ?? 0) ||
-        (Number(info?.windowWidth || 0) - Number((info?.safeArea?.right ?? info?.windowWidth) || 0)) ||
-        0
-    );
-    const bottom = Math.max(
-      0,
-      Number(insets?.bottom ?? 0) ||
-        (Number(info?.windowHeight || 0) - Number((info?.safeArea?.bottom ?? info?.windowHeight) || 0)) ||
-        0
-    );
+    const left = clampInset(insetObj?.left ?? 0, 48);
+    const right = clampInset(insetObj?.right ?? 0, 48);
+    let bottom = clampInset(insetObj?.bottom ?? 0, 64);
+    if (bottom <= 0 && area && info?.windowHeight) {
+      const edge = Number(area.bottom);
+      const wh = Number(info.windowHeight);
+      // Only treat as edge-rect when bottom looks like a Y coordinate near the screen bottom.
+      if (wh > 0 && edge > wh * 0.5) {
+        bottom = clampInset(wh - edge, 64);
+      } else if (edge > 0 && edge < 80) {
+        bottom = clampInset(edge, 64);
+      }
+    }
     // Prefer host-measured insets when they report a real status-bar offset.
     if (top > 0 || left > 0 || right > 0 || bottom > 0) {
       root.style.setProperty("--safe-area-top", `${top}px`);
@@ -486,36 +489,47 @@ function nameOf(id) {
   return e ? displayTitle(e) : prettyId(id);
 }
 
-function packLabelFromMeta(rootMeta) {
-  const name = rootMeta?.pack_name || rootMeta?.instance_name || "未指定整合包";
-  const ver = rootMeta?.pack_version;
-  let label = ver ? `${name} · ${ver}` : String(name);
-  if (rootMeta?.mc_version) label += ` · MC ${rootMeta.mc_version}`;
-  return label;
+function homeIdentityHtml(rootMeta) {
+  const stats = rootMeta?.stats || {};
+  const packName = rootMeta?.pack_name || rootMeta?.instance_name || "未指定整合包";
+  const packVer = rootMeta?.pack_version || "—";
+  const mcVer = rootMeta?.mc_version || "—";
+  const instance = rootMeta?.instance_name || "—";
+  const iconCount = rootMeta?.icons ?? Object.keys(dataRoot().icons || {}).length;
+  const rows = [
+    ["整合包", `<span class="pack-name">${escapeHtml(packName)}</span>`],
+    ["版本", escapeHtml(String(packVer))],
+    ["MC 版本", escapeHtml(String(mcVer))],
+    ["实例名", escapeHtml(String(instance))],
+    [
+      "条目",
+      `${stats.items || 0} 物品 · ${stats.mobs || 0} 生物 · ${stats.structures || 0} 结构 · ${stats.lore || 0} 说明`,
+    ],
+    ["配方/战利品", `${stats.recipes || 0} 配方 · ${stats.loots || 0} 战利品表`],
+    ["图标", `${iconCount} 已解析${rootMeta?.icons_missing_hidden ? ` · 缺图标隐藏 ${rootMeta.icons_missing_hidden}` : ""}`],
+    ["来源", "任务 / KubeJS / 配方 / 战利品 / 语言本地文件"],
+    ["模式", "离线数据包 · 无 AI"],
+  ];
+  return rows
+    .map(([dt, dd]) => `<div><dt>${escapeHtml(dt)}</dt><dd>${dd}</dd></div>`)
+    .join("");
 }
 
 function renderHome(view) {
   setTitle("PackLore Wiki");
   crumb([{ label: "首页" }]);
   const rootMeta = dataRoot().meta || {};
-  const meta = rootMeta.stats || {};
-  const packLabel = packLabelFromMeta(rootMeta);
   view.innerHTML = `
     <section class="hero identity">
       <h2>PackLore Wiki</h2>
-      <p>本机整合包百科 / 本地知识库，不是官方 Wiki 镜像。</p>
-      <dl class="id-meta">
-        <div><dt>整合包</dt><dd>${escapeHtml(packLabel)}</dd></div>
-        <div><dt>条目</dt><dd>${meta.items || 0} 物品 · ${meta.mobs || 0} 生物 · ${meta.structures || 0} 结构 · ${meta.lore || 0} 说明</dd></div>
-        <div><dt>来源</dt><dd>任务 / KubeJS / 配方 / 战利品 / 语言本地文件</dd></div>
-        <div><dt>模式</dt><dd>离线数据包 · 无 AI</dd></div>
-      </dl>
+      <p>本机整合包百科 · 对应下方这套整合包的本地知识库（非官方 Wiki 镜像）。</p>
+      <dl class="id-meta">${homeIdentityHtml(rootMeta)}</dl>
     </section>
     <div class="search-box">
       <input id="q" placeholder="全站搜索 PackLore Wiki" />
       <button type="button" id="go-search">搜索</button>
     </div>
-    <div class="section-h">常用页面</div>
+    <div class="section-h">常用入口</div>
     <div class="mw-catgrid" id="type-grid"></div>
   `;
   const types = [
