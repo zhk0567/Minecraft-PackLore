@@ -90,12 +90,60 @@ def _entry_payload(
 def _slim_recipe(recipe: Any) -> dict[str, Any]:
     if not isinstance(recipe, dict):
         return {}
-    return {
+    slim: dict[str, Any] = {
         "recipe_id": recipe.get("recipe_id"),
         "type": recipe.get("type") or "",
         "results": (recipe.get("results") or [])[:8],
         "ingredients": (recipe.get("ingredients") or [])[:16],
     }
+    pattern = recipe.get("pattern")
+    if isinstance(pattern, list) and pattern:
+        slim["pattern"] = [str(row) for row in pattern[:3]]
+    key = recipe.get("key")
+    if isinstance(key, dict) and key:
+        slim["key"] = {str(k): str(v) for k, v in list(key.items())[:16]}
+    slots = recipe.get("slots")
+    if isinstance(slots, list) and slots:
+        slim["slots"] = [str(x) for x in slots[:9]]
+    if isinstance(recipe.get("input"), str) and recipe["input"]:
+        slim["input"] = recipe["input"]
+    return slim
+
+
+_WIKI_BUNDLE_CACHE: dict[str, Any] = {"mtime": None, "by_id": None}
+
+
+def _wiki_bundle_by_id() -> dict[str, Any]:
+    path = DATA_DIR / "wiki" / "wiki_entries.json"
+    try:
+        mtime = path.stat().st_mtime_ns
+    except Exception:
+        return {}
+    if _WIKI_BUNDLE_CACHE.get("mtime") == mtime and isinstance(_WIKI_BUNDLE_CACHE.get("by_id"), dict):
+        return _WIKI_BUNDLE_CACHE["by_id"]  # type: ignore[return-value]
+    try:
+        by_id = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        by_id = {}
+    if not isinstance(by_id, dict):
+        by_id = {}
+    _WIKI_BUNDLE_CACHE["mtime"] = mtime
+    _WIKI_BUNDLE_CACHE["by_id"] = by_id
+    return by_id
+
+
+def _entry_from_bundle(entry_id: str) -> tuple[str, str, str, dict[str, Any]] | None:
+    """Fallback row-like tuple when wiki_entries table is empty / rebuilding."""
+    by_id = _wiki_bundle_by_id()
+    e = by_id.get(entry_id)
+    if not isinstance(e, dict) and not entry_id.startswith("lore:"):
+        e = by_id.get(f"lore:{entry_id}")
+    if not isinstance(e, dict):
+        return None
+    eid = str(e.get("id") or entry_id)
+    kind = str(e.get("kind") or "item")
+    title = str(e.get("title") or eid)
+    return eid, kind, title, e
 
 
 def _fts_token(q: str) -> str:
@@ -200,17 +248,26 @@ def wiki_get(conn: sqlite3.Connection, entry_id: str) -> dict[str, Any] | None:
             "SELECT entry_id, kind, title, data_json FROM wiki_entries WHERE entry_id = ? OR entry_id = ?",
             (entry_id, f"lore:{entry_id}"),
         ).fetchone()
-    if not row:
-        return None
-    data = json.loads(row["data_json"])
-    data["id"] = row["entry_id"]
-    data["kind"] = row["kind"]
-    if data.get("kind") == "item":
-        data["title"] = _resolve_item_title(conn, row["entry_id"], row["title"], data)
-        data["tab"] = data.get("tab") or classify_item(row["entry_id"], data.get("tags"))
-        data["icon"] = icon_url(row["entry_id"])
+    if row:
+        data = json.loads(row["data_json"])
+        eid = row["entry_id"]
+        kind = row["kind"]
+        stored_title = row["title"]
     else:
-        data["title"] = clean_wiki_title(row["title"], fallback=row["entry_id"].split(":")[-1])
+        # DB empty / rebuild race — same bundle fallback as browse
+        bundled = _entry_from_bundle(entry_id)
+        if not bundled:
+            return None
+        eid, kind, stored_title, data = bundled
+        data = dict(data)
+    data["id"] = eid
+    data["kind"] = kind or data.get("kind") or "item"
+    if data.get("kind") == "item":
+        data["title"] = _resolve_item_title(conn, eid, stored_title, data)
+        data["tab"] = data.get("tab") or classify_item(eid, data.get("tags"))
+        data["icon"] = icon_url(eid)
+    else:
+        data["title"] = clean_wiki_title(stored_title, fallback=eid.split(":")[-1])
     if data.get("spawn_egg"):
         data["icon"] = icon_url(data["spawn_egg"])
     crafted_by = data.get("crafted_by") or []
@@ -223,6 +280,7 @@ def wiki_get(conn: sqlite3.Connection, entry_id: str) -> dict[str, Any] | None:
         data["used_in"] = [_slim_recipe(r) for r in used_in[:20]]
     if data.get("lore"):
         data["lore"] = data["lore"][:4]
+    # entry-level schematic pattern is unrelated to recipe grids; drop if present
     data.pop("pattern", None)
 
     def _resolve_image(ref: Any) -> dict[str, Any] | None:

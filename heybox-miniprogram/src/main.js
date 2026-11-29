@@ -228,21 +228,51 @@ function iconFor(id) {
   return `<div class="item-glyph" aria-hidden="true">◻</div>`;
 }
 
-function entryIconId(entry, fallbackId = "") {
-  if (!entry || typeof entry !== "object") return fallbackId;
-  if (entry.spawn_egg) return entry.spawn_egg;
+function entryIconCandidates(entry, fallbackId = "") {
+  const out = [];
+  const seen = new Set();
+  const push = (id) => {
+    if (!id || typeof id !== "string" || !id.includes(":") || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (!entry || typeof entry !== "object") {
+    push(fallbackId);
+    return out;
+  }
+  if (entry.spawn_egg) push(entry.spawn_egg);
   const refs = Array.isArray(entry.image_refs) ? entry.image_refs : [];
   for (const ref of refs) {
-    if (ref?.kind === "item_icon" && typeof ref.id === "string" && ref.id.includes(":")) {
-      return ref.id;
+    if (ref?.kind === "item_icon" && typeof ref.id === "string") push(ref.id);
+    if (ref?.kind === "local_file" && typeof ref.path === "string") push(`local:${ref.path}`);
+  }
+  if (entry.kind === "structure") {
+    for (const id of [
+      "minecraft:chest",
+      "minecraft:barrel",
+      "minecraft:chiseled_stone_bricks",
+      "minecraft:map",
+    ]) {
+      push(id);
     }
   }
-  return fallbackId || entry.id || "";
+  push(fallbackId);
+  if (entry.kind === "item") push(entry.id);
+  return out;
+}
+
+function entryIconId(entry, fallbackId = "") {
+  const icons = dataRoot().icons || {};
+  const cands = entryIconCandidates(entry, fallbackId);
+  for (const id of cands) {
+    if (icons[id]) return id;
+  }
+  return cands[0] || fallbackId || entry?.id || "";
 }
 
 function entryHasListIcon(entry, fallbackId = "") {
-  const id = entryIconId(entry, fallbackId);
-  return hasRealIcon(id);
+  const icons = dataRoot().icons || {};
+  return entryIconCandidates(entry, fallbackId).some((id) => Boolean(icons[id]));
 }
 
 function iconForEntry(entry, fallbackId = "") {
@@ -334,15 +364,30 @@ function nameOf(id) {
   return e ? displayTitle(e) : prettyId(id);
 }
 
+function packLabelFromMeta(rootMeta) {
+  const name = rootMeta?.pack_name || rootMeta?.instance_name || "未指定整合包";
+  const ver = rootMeta?.pack_version;
+  let label = ver ? `${name} · ${ver}` : String(name);
+  if (rootMeta?.mc_version) label += ` · MC ${rootMeta.mc_version}`;
+  return label;
+}
+
 function renderHome(view) {
   setTitle("PackLore Wiki");
   crumb([{ label: "首页" }]);
-  const meta = dataRoot().meta?.stats || {};
+  const rootMeta = dataRoot().meta || {};
+  const meta = rootMeta.stats || {};
+  const packLabel = packLabelFromMeta(rootMeta);
   view.innerHTML = `
-    <section class="hero">
+    <section class="hero identity">
       <h2>PackLore Wiki</h2>
-      <p>本机数据百科 · 整合包本地导出，非官方镜像</p>
-      <p class="meta-line">${meta.items || 0} 物品 · ${meta.mobs || 0} 生物 · ${meta.structures || 0} 结构 · ${meta.lore || 0} 说明</p>
+      <p>本机整合包百科 / 本地知识库，不是官方 Wiki 镜像。</p>
+      <dl class="id-meta">
+        <div><dt>整合包</dt><dd>${escapeHtml(packLabel)}</dd></div>
+        <div><dt>条目</dt><dd>${meta.items || 0} 物品 · ${meta.mobs || 0} 生物 · ${meta.structures || 0} 结构 · ${meta.lore || 0} 说明</dd></div>
+        <div><dt>来源</dt><dd>任务 / KubeJS / 配方 / 战利品 / 语言本地文件</dd></div>
+        <div><dt>模式</dt><dd>离线数据包 · 无 AI</dd></div>
+      </dl>
     </section>
     <div class="search-box">
       <input id="q" placeholder="全站搜索 PackLore Wiki" />

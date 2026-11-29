@@ -29,8 +29,9 @@ from app.llm_settings import (
 from app.rag import answer_question
 from app.search import lookup_item, search_docs, stats
 from app.wiki import resolve_wiki_image_path, wiki_browse, wiki_get, wiki_search
-from config import DB_PATH, HOST, PACK_ROOT, PORT
+from config import DATA_DIR, DB_PATH, HOST, PACK_ROOT, PORT
 from ingest.crash import analyze_crash_text
+from ingest.pack_identity import detect_pack_identity, format_pack_label
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -87,15 +88,36 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+def _wiki_file_meta() -> dict[str, Any]:
+    path = DATA_DIR / "wiki" / "wiki_meta.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 @app.get("/api/health")
 def health():
     ok = DB_PATH.exists()
     cfg = active_llm()
+    pack = detect_pack_identity(PACK_ROOT if str(PACK_ROOT) else None)
+    wiki_meta = _wiki_file_meta()
+    # Prefer live pack detection; fall back to exported wiki_meta fields
+    for key in ("pack_name", "pack_version", "instance_name", "mc_version"):
+        if not pack.get(key) and wiki_meta.get(key):
+            pack[key] = wiki_meta.get(key)
     info: dict[str, Any] = {
         "db_exists": ok,
         "db_path": str(DB_PATH),
         "pack_root": str(PACK_ROOT) if str(PACK_ROOT) else None,
         "icons_ready": bool(str(PACK_ROOT)),
+        "pack": pack,
+        "pack_label": format_pack_label(pack),
+        "wiki_stats": wiki_meta.get("stats") if isinstance(wiki_meta.get("stats"), dict) else None,
+        "wiki_built_at": wiki_meta.get("built_at"),
         "llm": {
             "provider": cfg["provider"],
             "model": cfg["model"],
@@ -107,6 +129,12 @@ def health():
         conn = connect(DB_PATH)
         info["stats"] = stats(conn)
         conn.close()
+        meta = (info.get("stats") or {}).get("meta") or {}
+        for key in ("pack_name", "pack_version", "instance_name", "mc_version"):
+            if not pack.get(key) and meta.get(key):
+                pack[key] = meta.get(key)
+        info["pack"] = pack
+        info["pack_label"] = format_pack_label(pack)
     return info
 
 

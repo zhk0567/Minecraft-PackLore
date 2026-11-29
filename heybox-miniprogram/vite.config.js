@@ -44,11 +44,16 @@ function packloreInlineData() {
 }
 
 export default defineConfig({
+  root: __dirname,
   base: "./",
   plugins: [packloreInlineData(), miniappManifest()],
-  publicDir: "public",
+  publicDir: path.join(__dirname, "public"),
   build: {
-    outDir: "dist",
+    outDir: path.join(__dirname, "dist"),
     emptyOutDir: true,
+    rollupOptions: {
+      // Explicit SPA entry so hb-sdk closeBundle always finds dist/index.html
+      input: path.join(__dirname, "index.html"),
+    },
   },
 });

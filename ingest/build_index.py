@@ -97,13 +97,21 @@ def build(
         name_map = {}
         rows = conn.execute("SELECT item_id, display_name FROM items").fetchall()
         name_map = {r[0]: r[1] for r in rows}
+    from ingest.pack_identity import identity_for_export
+
     bundle = build_wiki_entities(pack_root, name_map)
+    pack_meta = identity_for_export(pack_root)
+    bundle.update(pack_meta)
     nw = upsert_wiki_entries(conn, bundle)
     write_wiki_bundle(bundle, DATA_DIR / "wiki")
     print(f"  +{nw} wiki entries → data/wiki/")
 
-    set_meta(conn, "built_at", datetime.now(timezone.utc).isoformat())
+    set_meta(conn, "built_at", pack_meta["built_at"])
     set_meta(conn, "pack_root", str(pack_root))
+    set_meta(conn, "pack_name", pack_meta.get("pack_name") or "")
+    set_meta(conn, "pack_version", pack_meta.get("pack_version") or "")
+    set_meta(conn, "instance_name", pack_meta.get("instance_name") or "")
+    set_meta(conn, "mc_version", pack_meta.get("mc_version") or "")
     set_meta(conn, "phases", ",".join(sorted(phases)))
     set_meta(conn, "wiki_stats", str(bundle.get("stats")))
     conn.close()

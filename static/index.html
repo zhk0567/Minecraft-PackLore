@@ -61,9 +61,16 @@
       <main>
         <section id="panel-wiki" class="panel active">
           <div id="wiki-home">
-            <h1 class="mw-h1">欢迎来到 PackLore Wiki</h1>
-            <p class="mw-lead">本机数据百科：物品、生物、结构与整合包机制说明。内容来自你安装的整合包，不是官方 Wiki 镜像。</p>
-            <p class="mw-lead" id="wiki-home-stats"></p>
+            <section class="mw-identity" aria-label="项目说明">
+              <h1 class="mw-h1">PackLore Wiki</h1>
+              <p class="mw-lead">本机整合包百科 / 本地知识库，不是官方 Wiki 镜像。</p>
+              <dl class="mw-id-meta" id="wiki-home-identity">
+                <div><dt>整合包</dt><dd id="wiki-id-pack">检测中…</dd></div>
+                <div><dt>条目</dt><dd id="wiki-id-counts">—</dd></div>
+                <div><dt>来源</dt><dd>任务 / KubeJS / 配方 / 战利品 / 语言本地文件</dd></div>
+                <div><dt>AI</dt><dd id="wiki-id-ai">可选（本机设置）</dd></div>
+              </dl>
+            </section>
             <h2 class="mw-h2">常用页面</h2>
             <div class="mw-catgrid" id="cat-grid"></div>
           </div>
@@ -170,6 +177,6 @@
       </footer>
     </div>
   </div>
-  <script src="/static/app.js?v=zh-ui-1"></script>
+  <script src="/static/app.js?v=home-identity-1"></script>
 </body>
 </html>

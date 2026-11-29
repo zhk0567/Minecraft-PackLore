@@ -55,6 +55,44 @@ def _as_item(obj: Any) -> str | None:
     return None
 
 
+def _ingredient_ref(obj: Any) -> str | None:
+    """Normalize ingredient / key value to item id or #tag (first alternative)."""
+    if isinstance(obj, list):
+        for x in obj:
+            got = _ingredient_ref(x)
+            if got:
+                return got
+        return None
+    if isinstance(obj, str):
+        s = obj.strip()
+        if not s:
+            return None
+        if s.startswith("#"):
+            return s
+        if ":" in s:
+            return s
+        return None
+    if isinstance(obj, dict):
+        tag = obj.get("tag")
+        if isinstance(tag, str) and tag.strip():
+            tag = tag.strip()
+            return tag if tag.startswith("#") else f"#{tag}"
+        return _as_item(obj)
+    return None
+
+
+def _extract_key_map(data: dict[str, Any]) -> dict[str, str] | None:
+    raw = data.get("key")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        ref = _ingredient_ref(v)
+        if ref:
+            out[str(k)] = ref
+    return out or None
+
+
 def _collect_ingredients(data: dict[str, Any]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
@@ -64,21 +102,10 @@ def _collect_ingredients(data: dict[str, Any]) -> list[str]:
             for i in x:
                 add(i)
             return
-        if isinstance(x, dict):
-            if "tag" in x and isinstance(x["tag"], str):
-                tag = x["tag"] if x["tag"].startswith("#") else f"#{x['tag']}"
-                if tag not in seen:
-                    seen.add(tag)
-                    out.append(tag)
-                return
-            it = _as_item(x)
-            if it and it not in seen:
-                seen.add(it)
-                out.append(it)
-            return
-        if isinstance(x, str) and ":" in x and x not in seen:
-            seen.add(x)
-            out.append(x)
+        ref = _ingredient_ref(x)
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
 
     if "key" in data and isinstance(data["key"], dict):
         for v in data["key"].values():
@@ -91,7 +118,22 @@ def _collect_ingredients(data: dict[str, Any]) -> list[str]:
         add(data["base"])
     if "addition" in data:
         add(data["addition"])
+    if "template" in data:
+        add(data["template"])
     return out
+
+
+def _collect_slot_ingredients(data: dict[str, Any]) -> list[str] | None:
+    """Preserve shapeless ingredient order (incl. empties skipped) for grid fill."""
+    raw = data.get("ingredients")
+    if not isinstance(raw, list) or not raw:
+        return None
+    slots: list[str] = []
+    for x in raw[:9]:
+        ref = _ingredient_ref(x)
+        if ref:
+            slots.append(ref)
+    return slots or None
 
 
 def _collect_results(data: dict[str, Any]) -> list[tuple[str, int]]:
@@ -120,13 +162,24 @@ def extract_recipe_edges(data: dict[str, Any], recipe_id: str) -> dict[str, Any]
     ings = _collect_ingredients(data)
     if not results and not ings:
         return None
-    return {
+    pattern = data.get("pattern") if isinstance(data.get("pattern"), list) else None
+    key = _extract_key_map(data)
+    slots = _collect_slot_ingredients(data)
+    edge: dict[str, Any] = {
         "recipe_id": recipe_id,
         "type": str(data.get("type") or "unknown"),
         "results": [{"item": i, "count": c} for i, c in results],
         "ingredients": ings,
-        "pattern": data.get("pattern") if isinstance(data.get("pattern"), list) else None,
+        "pattern": pattern,
+        "key": key,
     }
+    if slots and not pattern:
+        edge["slots"] = slots
+    # Common single-input cooking / cutting fields for simple visuals
+    single = _ingredient_ref(data.get("ingredient"))
+    if single:
+        edge["input"] = single
+    return edge
 
 
 def _walk_loot_entries(node: Any, acc: list[str], depth: int = 0) -> None:
@@ -302,13 +355,18 @@ def invert_recipe_graph(recipes: list[dict[str, Any]]) -> tuple[dict[str, list],
     as_output: dict[str, list] = defaultdict(list)
     as_input: dict[str, list] = defaultdict(list)
     for r in recipes:
-        slim = {
+        slim: dict[str, Any] = {
             "recipe_id": r["recipe_id"],
             "type": r["type"],
             "results": r["results"],
             "ingredients": r["ingredients"][:24],
             "pattern": r.get("pattern"),
+            "key": r.get("key"),
         }
+        if r.get("slots"):
+            slim["slots"] = r["slots"][:9]
+        if r.get("input"):
+            slim["input"] = r["input"]
         for res in r["results"]:
             as_output[res["item"]].append(slim)
         for ing in r["ingredients"]:

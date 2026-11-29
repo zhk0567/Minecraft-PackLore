@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 
 from config import DATA_DIR, require_pack_root
 from ingest.langs import parse_langs
+from ingest.pack_identity import identity_for_export
 from ingest.wiki_entities import build_wiki_entities, write_wiki_bundle
 
 MISSING_REASON = "no_resolvable_texture_or_parent_fallback"
@@ -36,13 +37,33 @@ POLICY_NOTE = (
 )
 
 
+_STRUCTURE_FALLBACK_ICONS = (
+    "minecraft:chest",
+    "minecraft:barrel",
+    "minecraft:chiseled_stone_bricks",
+    "minecraft:mossy_cobblestone",
+    "minecraft:stone_bricks",
+    "minecraft:map",
+    "minecraft:compass",
+    "minecraft:oak_door",
+    "minecraft:spawner",
+    "minecraft:crafting_table",
+)
+
+_LOCAL_INLINE_MAX = 400
+_LOCAL_INLINE_MAX_BYTES = 64 * 1024
+
+
 def _ensure_pack_root(pack_root: Path) -> None:
     """Make app.icons see the pack even if config was imported earlier."""
     os.environ["PACKLORE_PACK_ROOT"] = str(pack_root)
     import config as cfg
     from app import icons as icons_mod
 
-    cfg.PACK_ROOT = Path(str(pack_root))
+    root = Path(str(pack_root))
+    # config.PACK_ROOT is imported by-value into app.icons — update both.
+    cfg.PACK_ROOT = root
+    icons_mod.PACK_ROOT = root
     icons_mod.clear_icon_cache()
 
 
@@ -68,23 +89,99 @@ def _try_icon_b64(item_id: str) -> str | None:
         return None
 
 
-def _entry_icon_id(entry: dict[str, Any]) -> str:
+def _mime_for_path(path: Path) -> str:
+    ext = path.suffix.lower()
+    if ext in {".jpg", ".jpeg"}:
+        return "image/jpeg"
+    if ext == ".webp":
+        return "image/webp"
+    if ext == ".gif":
+        return "image/gif"
+    return "image/png"
+
+
+def _inline_local_file_refs(
+    pack_root: Path,
+    bundle: dict[str, Any],
+    icons: dict[str, str],
+) -> int:
+    """Promote small safe local_file refs to inlined item_icon keys (local:relpath)."""
+    inlined = 0
+    for group in ("mobs", "structures"):
+        for entry in bundle.get(group) or []:
+            refs = entry.get("image_refs")
+            if not isinstance(refs, list) or not refs:
+                continue
+            new_refs: list[dict[str, str]] = []
+            for ref in refs:
+                if not isinstance(ref, dict):
+                    continue
+                if ref.get("kind") != "local_file":
+                    new_refs.append(ref)
+                    continue
+                rel = str(ref.get("path") or "").replace("\\", "/").lstrip("/")
+                if not rel or ".." in rel.split("/"):
+                    continue
+                path = pack_root / rel
+                if not path.is_file():
+                    continue
+                try:
+                    size = path.stat().st_size
+                except OSError:
+                    continue
+                if size <= 0 or size > _LOCAL_INLINE_MAX_BYTES:
+                    continue
+                key = f"local:{rel}"
+                if key not in icons:
+                    if inlined >= _LOCAL_INLINE_MAX:
+                        continue
+                    try:
+                        raw = path.read_bytes()
+                    except OSError:
+                        continue
+                    icons[key] = (
+                        f"data:{_mime_for_path(path)};base64,"
+                        + base64.b64encode(raw).decode("ascii")
+                    )
+                    inlined += 1
+                new_refs.append({"kind": "item_icon", "id": key})
+            # Keep original item_icon refs first, then any promoted locals.
+            item_first = [r for r in new_refs if r.get("kind") == "item_icon"]
+            rest = [r for r in new_refs if r.get("kind") != "item_icon"]
+            entry["image_refs"] = (item_first + rest)[:10]
+    return inlined
+
+
+def _entry_icon_candidates(entry: dict[str, Any]) -> list[str]:
+    """Ordered icon ids to try for list visibility / rendering."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        if not isinstance(value, str) or ":" not in value or value in seen:
+            return
+        seen.add(value)
+        out.append(value)
+
     kind = entry.get("kind")
     if kind == "item":
-        return str(entry.get("id") or "")
-    if kind == "mob" and entry.get("spawn_egg"):
-        return str(entry["spawn_egg"])
+        add(entry.get("id"))
+    if kind == "mob":
+        add(entry.get("spawn_egg"))
     refs = entry.get("image_refs") or []
     if isinstance(refs, list):
         for ref in refs:
             if isinstance(ref, dict) and ref.get("kind") == "item_icon":
-                rid = ref.get("id")
-                if isinstance(rid, str) and ":" in rid:
-                    return rid
-    if kind == "mob" and entry.get("id"):
-        # last resort: entity id rarely has a texture; leave empty so it is recorded missing
-        return ""
-    return str(entry.get("id") or "")
+                add(ref.get("id"))
+    if kind == "structure":
+        for fb in _STRUCTURE_FALLBACK_ICONS:
+            add(fb)
+    return out
+
+
+def _entry_icon_id(entry: dict[str, Any]) -> str:
+    cands = _entry_icon_candidates(entry)
+    return cands[0] if cands else ""
 
 
 def _write_missing_docs(
@@ -166,6 +263,8 @@ def export(pack_root: Path, out_dir: Path) -> None:
     _, name_map = parse_langs(pack_root)
     print("Building wiki entities…")
     bundle = build_wiki_entities(pack_root, name_map)
+    pack_meta = identity_for_export(pack_root)
+    bundle.update(pack_meta)
     write_wiki_bundle(bundle, DATA_DIR / "wiki")
 
     # Full entry map (kept even when icon missing — deep links)
@@ -189,26 +288,54 @@ def export(pack_root: Path, out_dir: Path) -> None:
         eid = entry["id"]
         if kind == "lore":
             return True
-        icon_id = _entry_icon_id(entry)
-        if icon_id and icon_id not in icons:
-            b64 = _try_icon_b64(icon_id)
-            if b64:
-                icons[icon_id] = b64
-        if icon_id and icon_id in icons:
+        candidates = _entry_icon_candidates(entry)
+        resolved_id = ""
+        for icon_id in candidates:
+            if icon_id.startswith("local:"):
+                if icon_id in icons:
+                    resolved_id = icon_id
+                    break
+                continue
+            if icon_id not in icons:
+                b64 = _try_icon_b64(icon_id)
+                if b64:
+                    icons[icon_id] = b64
+            if icon_id in icons:
+                resolved_id = icon_id
+                break
+        if resolved_id:
+            # Prefer the working icon first so miniapp list/detail hit immediately.
+            refs = entry.get("image_refs")
+            if isinstance(refs, list):
+                entry["image_refs"] = [
+                    {"kind": "item_icon", "id": resolved_id},
+                    *[
+                        r
+                        for r in refs
+                        if not (
+                            isinstance(r, dict)
+                            and r.get("kind") == "item_icon"
+                            and r.get("id") == resolved_id
+                        )
+                    ],
+                ][:10]
             keep_list_ids.add(eid)
             return True
-        # item whose own id failed — already recorded via icon_id
         missing.append(
             {
                 "id": eid,
                 "title": entry.get("title") or eid,
                 "kind": kind,
-                "icon_id": icon_id or None,
+                "icon_id": candidates[0] if candidates else None,
                 "reason": MISSING_REASON,
                 "timestamp": timestamp,
             }
         )
         return False
+
+    print("Inlining small local_file images…")
+    inlined = _inline_local_file_refs(pack_root, bundle, icons)
+    print(f"Inlined local images: {inlined}")
 
     print("Resolving icons for all wiki entries…")
     for e in bundle["items"]:
@@ -233,6 +360,9 @@ def export(pack_root: Path, out_dir: Path) -> None:
             b64 = _try_icon_b64(seed)
             if b64:
                 icons[seed] = b64
+
+    # Re-write entries after image_refs were normalized to resolved icons.
+    write_wiki_bundle(bundle, DATA_DIR / "wiki")
 
     # Rewrite browse / search with icon filter (entries JSON stays complete)
     browse_src = DATA_DIR / "wiki" / "wiki_browse.json"
@@ -284,6 +414,11 @@ def export(pack_root: Path, out_dir: Path) -> None:
         "icons": len(icons),
         "icons_missing_hidden": removed,
         "icon_list_policy": "hide_unresolved_from_browse_search_home",
+        "pack_name": pack_meta.get("pack_name"),
+        "pack_version": pack_meta.get("pack_version"),
+        "instance_name": pack_meta.get("instance_name"),
+        "mc_version": pack_meta.get("mc_version"),
+        "built_at": pack_meta.get("built_at"),
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     print("Export done:", meta)

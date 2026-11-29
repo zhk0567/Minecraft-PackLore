@@ -79,13 +79,17 @@ def _index_local_images(pack_root: Path) -> dict[str, list[str]]:
 
 
 def _pick_local_images(
-    image_index: dict[str, list[str]], tokens: list[str], cap: int = 3
+    image_index: dict[str, list[str]],
+    tokens: list[str],
+    cap: int = 3,
+    *,
+    min_token_len: int = 3,
 ) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for raw in tokens:
         for token in re.split(r"[^a-z0-9]+", (raw or "").lower()):
-            if len(token) < 3:
+            if len(token) < min_token_len:
                 continue
             for rel in image_index.get(token, []):
                 if rel in seen:
@@ -101,6 +105,61 @@ def _structure_title_from_id(structure_id: str) -> str:
     tail = structure_id.split(":", 1)[-1]
     last = tail.split("/")[-1]
     return last.replace("_", " ").strip() or tail
+
+
+_STRUCTURE_FALLBACK_ICONS = (
+    "minecraft:chest",
+    "minecraft:barrel",
+    "minecraft:chiseled_stone_bricks",
+    "minecraft:mossy_cobblestone",
+    "minecraft:stone_bricks",
+    "minecraft:map",
+    "minecraft:compass",
+    "minecraft:oak_door",
+    "minecraft:spawner",
+    "minecraft:crafting_table",
+)
+
+
+def _spawn_egg_guesses(entity_id: str) -> list[str]:
+    if ":" not in entity_id:
+        return []
+    ns, path = entity_id.split(":", 1)
+    tail = path.split("/")[-1]
+    return [f"{ns}:{tail}_spawn_egg", f"minecraft:{tail}_spawn_egg"]
+
+
+def _structure_icon_candidates(
+    structure_id: str,
+    meta: dict[str, Any],
+    uniq_items: list[str],
+    mob_egg_by_entity: dict[str, Any],
+) -> list[str]:
+    """Prefer spawn/loot/item icons; local_file alone is not usable in miniapp."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(value: Any) -> None:
+        if not isinstance(value, str) or ":" not in value or value in seen:
+            return
+        seen.add(value)
+        out.append(value)
+
+    for iid in uniq_items[:8]:
+        add(iid)
+    for mob_id in (meta.get("mobs") or [])[:5]:
+        add(mob_egg_by_entity.get(mob_id))
+        for egg in _spawn_egg_guesses(str(mob_id)):
+            add(egg)
+    if ":" in structure_id:
+        ns, path = structure_id.split(":", 1)
+        tail = path.split("/")[-1]
+        add(structure_id)
+        add(f"{ns}:{tail}")
+        add(f"minecraft:{tail}")
+    for fb in _STRUCTURE_FALLBACK_ICONS:
+        add(fb)
+    return out
 
 
 def build_wiki_entities(
@@ -285,18 +344,19 @@ def build_wiki_entities(
             if it not in seen:
                 seen.add(it)
                 uniq_items.append(it)
-        image_refs = _pick_local_images(
-            local_images,
-            [sid, sid.split(":")[-1], *aliases],
-            cap=4,
+        # item_icon first — miniapp can only render inlined item/local icons, not raw paths
+        icon_ids = _structure_icon_candidates(sid, meta, uniq_items, mob_egg_by_entity)
+        image_refs: list[dict[str, str]] = [
+            {"kind": "item_icon", "id": iid} for iid in icon_ids[:8]
+        ]
+        image_refs.extend(
+            _pick_local_images(
+                local_images,
+                [sid, sid.split(":")[-1].split("/")[-1], *aliases],
+                cap=2,
+                min_token_len=5,
+            )
         )
-        for mob_id in (meta.get("mobs") or [])[:3]:
-            egg = mob_egg_by_entity.get(mob_id)
-            if egg:
-                image_refs.append({"kind": "item_icon", "id": egg})
-        for iid in uniq_items[:4]:
-            if isinstance(iid, str) and ":" in iid:
-                image_refs.append({"kind": "item_icon", "id": iid})
         structures_out.append(
             {
                 "id": sid,
@@ -376,8 +436,12 @@ def build_wiki_entities(
 
 def write_wiki_bundle(bundle: dict[str, Any], out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    meta_doc: dict[str, Any] = {"version": bundle["version"], "stats": bundle["stats"]}
+    for key in ("pack_name", "pack_version", "instance_name", "mc_version", "built_at"):
+        if bundle.get(key) is not None:
+            meta_doc[key] = bundle[key]
     (out_dir / "wiki_meta.json").write_text(
-        json.dumps({"version": bundle["version"], "stats": bundle["stats"]}, ensure_ascii=False, indent=2),
+        json.dumps(meta_doc, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     (out_dir / "wiki_search.json").write_text(

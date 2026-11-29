@@ -208,10 +208,155 @@ function renderItems(el, items) {
     btn.onclick = () => { switchTab("wiki"); openWikiEntry(btn.dataset.id); };
   });
 }
+function itemIdLabel(id) {
+  const s = String(id || "");
+  if (s.startsWith("#")) {
+    const bare = s.slice(1);
+    return bare.split("/").pop()?.replaceAll("_", " ") || bare;
+  }
+  return s.split(":")[1]?.replaceAll("_", " ") || s;
+}
+function inferRecipeKey(pattern, ingredients) {
+  if (pattern?.length && ingredients?.length) {
+    const chars = [];
+    const seen = new Set();
+    for (const row of pattern) {
+      for (const ch of String(row)) {
+        if (ch === " " || seen.has(ch)) continue;
+        seen.add(ch);
+        chars.push(ch);
+      }
+    }
+    if (chars.length) {
+      const key = {};
+      chars.forEach((ch, i) => {
+        if (ingredients[i]) key[ch] = ingredients[i];
+      });
+      return key;
+    }
+  }
+  return null;
+}
+function recipeIconSrc(id) {
+  if (!id || String(id).startsWith("#")) return "";
+  return `/api/icon?id=${encodeURIComponent(id)}`;
+}
+function craftSlotHtml(id, count) {
+  if (!id) return `<div class="mc-slot" aria-hidden="true"></div>`;
+  const isTag = String(id).startsWith("#");
+  const label = itemIdLabel(id);
+  const countHtml = count && count > 1 ? `<span class="mc-count">${count}</span>` : "";
+  if (isTag) {
+    return `<div class="mc-slot mc-slot-tag" title="${escapeHtml(id)}"><span class="mc-tag-chip">#${escapeHtml(label)}</span>${countHtml}</div>`;
+  }
+  const src = recipeIconSrc(id);
+  return `<button type="button" class="mc-slot wiki-jump" data-id="${escapeHtml(id)}" title="${escapeHtml(label)}">
+    ${src ? `<img src="${escapeHtml(src)}" alt="" width="32" height="32" loading="lazy" decoding="async" />` : `<span class="mc-slot-fallback">${escapeHtml((label || "?").slice(0, 2))}</span>`}
+    ${countHtml}
+  </button>`;
+}
+function materialListHtml(ids) {
+  const list = (ids || []).slice(0, 12);
+  if (!list.length) return `<span class="muted">—</span>`;
+  return list
+    .map((id) => {
+      if (String(id).startsWith("#")) {
+        return `<span class="mc-mat-tag" title="${escapeHtml(id)}">#${escapeHtml(itemIdLabel(id))}</span>`;
+      }
+      return `<button type="button" class="entry-link wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(itemIdLabel(id))}</button>`;
+    })
+    .join('<span class="mc-mat-sep">、</span>');
+}
+function craftingGridSlots(r) {
+  const type = String(r.type || "");
+  const ings = r.ingredients || [];
+  const pattern = Array.isArray(r.pattern) ? r.pattern : null;
+  const key = (r.key && typeof r.key === "object" ? r.key : null) || inferRecipeKey(pattern, ings);
+  const isShaped = /crafting_shaped|backpack_shaped/i.test(type) || (pattern && key);
+  const isShapeless = /crafting_shapeless/i.test(type) || (!isShaped && (r.slots || ings).length && /craft/i.test(type));
+  if (isShaped && pattern && key) {
+    const rows = [];
+    for (let y = 0; y < 3; y++) {
+      const row = String(pattern[y] || "").padEnd(3, " ");
+      for (let x = 0; x < 3; x++) {
+        const ch = row[x] || " ";
+        rows.push(ch === " " ? null : key[ch] || null);
+      }
+    }
+    return rows;
+  }
+  if (isShapeless || r.slots) {
+    const slots = (r.slots || ings).slice(0, 9);
+    const grid = Array(9).fill(null);
+    slots.forEach((id, i) => {
+      grid[i] = id;
+    });
+    return grid;
+  }
+  return null;
+}
+function isCookingRecipe(type) {
+  return /smelting|blasting|smoking|campfire_cooking/i.test(String(type || ""));
+}
+function isStonecutting(type) {
+  return /stonecutting/i.test(String(type || ""));
+}
+function isSmithing(type) {
+  return /smithing/i.test(String(type || ""));
+}
+function recipeVisualHtml(r) {
+  const result = (r.results || [])[0];
+  const resultId = result?.item;
+  const resultCount = result?.count || 1;
+  const grid = craftingGridSlots(r);
+  if (grid) {
+    const slots = grid.map((id) => craftSlotHtml(id)).join("");
+    return `<div class="mc-craft">
+      <div class="mc-grid">${slots}</div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
+    </div>`;
+  }
+  if (isCookingRecipe(r.type)) {
+    const input = r.input || (r.ingredients || [])[0] || null;
+    return `<div class="mc-craft mc-craft-furnace">
+      <div class="mc-furnace">
+        ${craftSlotHtml(input)}
+        <div class="mc-fuel" title="燃料">🔥</div>
+      </div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
+    </div>`;
+  }
+  if (isStonecutting(r.type) || isSmithing(r.type)) {
+    const inputs = (r.ingredients || []).slice(0, 3);
+    return `<div class="mc-craft mc-craft-simple">
+      <div class="mc-simple-ins">${inputs.map((id) => craftSlotHtml(id)).join("") || craftSlotHtml(null)}</div>
+      <div class="mc-arrow" aria-hidden="true">→</div>
+      <div class="mc-result">${craftSlotHtml(resultId, resultCount)}</div>
+    </div>`;
+  }
+  return "";
+}
 function recipeHtml(r) {
-  const outs = (r.results || []).map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.item)}">${escapeHtml(x.item.split(":")[1] || x.item)} ×${x.count || 1}</button>`).join(" ");
-  const ings = (r.ingredients || []).slice(0, 12).map((id) => String(id).startsWith("#") ? escapeHtml(id) : `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(id.split(":")[1] || id)}</button>`).join(" ");
-  return `<article class="entry-card"><h3>${escapeHtml(recipeTypeLabel(r.type))}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
+  const visual = recipeVisualHtml(r);
+  const typeName = recipeTypeLabel(r.type);
+  if (visual) {
+    return `<article class="mc-recipe">
+      <table class="mc-recipe-table">
+        <thead><tr><th>材料</th><th>合成配方 · ${escapeHtml(typeName)}</th></tr></thead>
+        <tbody><tr>
+          <td class="mc-mats">${materialListHtml(r.ingredients)}</td>
+          <td class="mc-viz">${visual}</td>
+        </tr></tbody>
+      </table>
+    </article>`;
+  }
+  const outs = (r.results || [])
+    .map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.item)}">${escapeHtml(itemIdLabel(x.item))} ×${x.count || 1}</button>`)
+    .join(" ");
+  const ings = materialListHtml(r.ingredients);
+  return `<article class="entry-card"><h3>${escapeHtml(typeName)}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
 }
 function infoboxRows(rows) {
   return rows
@@ -245,11 +390,11 @@ function renderRecipeSection(title, recipes, total, key) {
   if (!list.length) {
     return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2><p class="muted">暂无。</p></section>`;
   }
-  const preview = `<div class="entry-card-grid">${list.slice(0, RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
+  const preview = `<div class="mc-recipe-list">${list.slice(0, RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
   if (list.length <= RECIPE_PREVIEW && total <= list.length) {
     return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2>${preview}</section>`;
   }
-  const rest = `<div class="entry-card-grid">${list.slice(RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
+  const rest = `<div class="mc-recipe-list">${list.slice(RECIPE_PREVIEW).map(recipeHtml).join("")}</div>`;
   const remaining = Math.max((total || list.length) - RECIPE_PREVIEW, 0);
   const label = remaining > 0 ? `展开其余 ${remaining} 条` : "展开其余内容";
   return `<section class="entry-section"><h2 class="entry-section-title">${title}</h2>${preview}<details class="advanced entry-detail" data-expand="${key}"><summary>${label}</summary>${rest || `<p class="muted">更多记录未加载。</p>`}</details></section>`;
@@ -639,18 +784,41 @@ async function runWikiSearch() {
   wikiBrowse = { offset: 0, hasMore: false, total: 0, mode: "search" };
   paintResultList(el, data.hits || []);
 }
+function paintHomeIdentity(h) {
+  const packEl = document.getElementById("wiki-id-pack");
+  const countsEl = document.getElementById("wiki-id-counts");
+  const aiEl = document.getElementById("wiki-id-ai");
+  if (!packEl || !countsEl) return;
+  const pack = h.pack || {};
+  let packLabel = h.pack_label || pack.pack_name || "未指定整合包";
+  if (pack.mc_version) packLabel += ` · MC ${pack.mc_version}`;
+  packEl.textContent = packLabel;
+  const ws = h.wiki_stats || {};
+  const s = h.stats || {};
+  if (ws.items != null || ws.mobs != null) {
+    countsEl.textContent = `${ws.items || 0} 物品 · ${ws.mobs || 0} 生物 · ${ws.structures || 0} 结构 · ${ws.lore || 0} 说明`;
+  } else if (s.total_docs != null) {
+    countsEl.textContent = `${s.total_docs} 篇文档 · ${s.items || 0} 物品名`;
+  } else {
+    countsEl.textContent = "索引未就绪";
+  }
+  if (aiEl) {
+    if (h.llm?.ready) aiEl.textContent = `可选 · 已就绪 ${h.llm.provider}/${h.llm.model}`;
+    else aiEl.textContent = "可选（本机「AI 设置」）";
+  }
+}
 async function refreshStats() {
   const el = document.getElementById("stats");
   const built = document.getElementById("built");
   try {
     const h = await fetchJSON("/api/health");
     updateAskLlmHint(h);
+    paintHomeIdentity(h);
     if (!h.db_exists) { el.innerHTML = `<span class="pill">知识库未构建</span>`; return; }
     const s = h.stats;
     el.innerHTML = `文档 ${s.total_docs}<br>物品名 ${s.items}${h.llm ? `<br>AI ${escapeHtml(h.llm.provider)}/${escapeHtml(h.llm.model)}` : ""}`;
-    if (built) built.textContent = s.meta?.built_at ? `索引 ${s.meta.built_at}` : "";
-    const hs = document.getElementById("wiki-home-stats");
-    if (hs) hs.textContent = `本地索引 ${s.total_docs} 篇文档 · ${s.items} 个物品名。`;
+    const builtAt = s.meta?.built_at || h.wiki_built_at;
+    if (built) built.textContent = builtAt ? `索引 ${builtAt}` : "";
   } catch (e) { el.innerHTML = `<span class="pill">${escapeHtml(e.message || e)}</span>`; }
 }
 
