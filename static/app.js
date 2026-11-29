@@ -1,22 +1,24 @@
-const SOURCE_LABEL = {
-  ftbquests: "任务",
-  kubejs: "KJ",
-  lang: "语言",
-  config: "配置",
-  recipe: "配方",
-  tag: "标签",
-  crash: "日志",
-  mod_ondemand: "模组",
+const SOURCE_ICON = {
+  ftbquests: "📖",
+  kubejs: "🧩",
+  lang: "🔤",
+  config: "⚙️",
+  recipe: "🍳",
+  tag: "🏷️",
+  crash: "💥",
+  mod_ondemand: "🔎",
 };
 
 const EXAMPLES = ["机制修改", "蜜蜂世界", "鞘翅", "以物易物", "BOSS"];
 
-const TITLES = {
-  ask: ["智能问答", "基于本地索引作答，文末附引用。找不到就直说。"],
-  search: ["全文检索", "直接搜任务、配方、配置与标签原文。"],
-  atlas: ["图鉴", "按任务分组浏览，或按中文名 / ID 查物品贴图。"],
-  more: ["更多", "崩溃日志助手与本机 AI 提供方设置。"],
-};
+const ENTRIES = [
+  { tab: "ask", ico: "💬", title: "智能问答", desc: "自然语言提问，答案带来源引用" },
+  { tab: "browse", ico: "🔍", title: "全文检索", desc: "直接搜任务、配方、配置原文" },
+  { tab: "quests", ico: "🗺️", title: "任务图鉴", desc: "按分组浏览整合包 Wiki 章节" },
+  { tab: "items", ico: "🎒", title: "物品图鉴", desc: "中文名 / ID + 本机贴图" },
+  { tab: "crash", ico: "🩹", title: "崩溃助手", desc: "粘贴日志，定位相关配置与提示" },
+  { tab: "settings", ico: "🤖", title: "AI 设置", desc: "Ollama 本地 / DeepSeek API" },
+];
 
 async function fetchJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -42,33 +44,21 @@ function renderMarkdownLite(text) {
         .replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     if (/^###\s+/.test(line)) {
-      if (inList) {
-        html.push("</ul>");
-        inList = false;
-      }
+      if (inList) { html.push("</ul>"); inList = false; }
       html.push(`<h3>${bold(line.replace(/^###\s+/, ""))}</h3>`);
       continue;
     }
     if (/^##\s+/.test(line)) {
-      if (inList) {
-        html.push("</ul>");
-        inList = false;
-      }
+      if (inList) { html.push("</ul>"); inList = false; }
       html.push(`<h3>${bold(line.replace(/^##\s+/, ""))}</h3>`);
       continue;
     }
     if (/^[-*]\s+/.test(line)) {
-      if (!inList) {
-        html.push("<ul>");
-        inList = true;
-      }
+      if (!inList) { html.push("<ul>"); inList = true; }
       html.push(`<li>${bold(line.replace(/^[-*]\s+/, ""))}</li>`);
       continue;
     }
-    if (inList) {
-      html.push("</ul>");
-      inList = false;
-    }
+    if (inList) { html.push("</ul>"); inList = false; }
     if (!line.trim()) {
       html.push("<p></p>");
       continue;
@@ -84,36 +74,10 @@ function selectedSources() {
 }
 
 function switchTab(name) {
-  document.querySelectorAll(".nav-btn").forEach((b) => {
-    const on = b.dataset.tab === name;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-selected", on ? "true" : "false");
-  });
-  document.querySelectorAll(".panel").forEach((p) => {
-    p.classList.toggle("active", p.id === `panel-${name}`);
-  });
-  const meta = TITLES[name] || TITLES.ask;
-  document.getElementById("stage-title").textContent = meta[0];
-  document.getElementById("stage-desc").textContent = meta[1];
-  if (name === "atlas") loadQuests();
-  if (name === "more") {
-    const settingsOn = document.getElementById("more-settings").classList.contains("active");
-    if (settingsOn) loadLlmSettings();
-  }
-}
-
-function setAtlas(kind) {
-  document.querySelectorAll('[data-atlas]').forEach((b) => b.classList.toggle("active", b.dataset.atlas === kind));
-  document.getElementById("atlas-quests").classList.toggle("active", kind === "quests");
-  document.getElementById("atlas-items").classList.toggle("active", kind === "items");
-  if (kind === "quests") loadQuests();
-}
-
-function setMore(kind) {
-  document.querySelectorAll("[data-more]").forEach((b) => b.classList.toggle("active", b.dataset.more === kind));
-  document.getElementById("more-crash").classList.toggle("active", kind === "crash");
-  document.getElementById("more-settings").classList.toggle("active", kind === "settings");
-  if (kind === "settings") loadLlmSettings();
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${name}`));
+  if (name === "quests") loadQuests();
+  if (name === "settings") loadLlmSettings();
 }
 
 function setProviderUi(provider) {
@@ -175,61 +139,9 @@ function updateAskLlmHint(health) {
   el.textContent = `当前 AI：${llm.provider} · ${llm.model} · ${ready}`;
 }
 
-function bindHitActions(root) {
-  root.querySelectorAll(".copy-btn").forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.copy || "");
-        btn.textContent = "已复制";
-        setTimeout(() => (btn.textContent = "复制"), 1000);
-      } catch (_) {}
-    };
-  });
-  root.querySelectorAll(".item-jump").forEach((btn) => {
-    btn.onclick = () => {
-      switchTab("atlas");
-      setAtlas("items");
-      document.getElementById("item-q").value = btn.dataset.id;
-      document.getElementById("btn-items").click();
-    };
-  });
-}
-
-function renderCiteRail(el, hits) {
-  if (!hits?.length) {
-    el.innerHTML = `<p class="cite-empty">提问后，相关来源会出现在这里。</p>`;
-    return;
-  }
-  el.innerHTML = hits
-    .map((h) => {
-      const chips = (h.item_chips || [])
-        .slice(0, 4)
-        .map(
-          (c) =>
-            `<button type="button" class="chip item-jump" data-id="${escapeHtml(c.item_id)}">
-              <img src="${escapeHtml(c.icon)}" alt="" width="12" height="12" class="pixel" style="display:inline;vertical-align:-2px;margin-right:3px" />
-              ${escapeHtml(c.item_id.split(":")[1] || c.item_id)}
-            </button>`
-        )
-        .join("");
-      return `
-      <article class="cite-item">
-        <h3>${escapeHtml(h.title || "")}</h3>
-        <div class="meta">${escapeHtml(SOURCE_LABEL[h.source] || h.source)} · ${escapeHtml(h.kind || "")}</div>
-        <div class="body">${escapeHtml(h.text || "")}</div>
-        <div class="hit-actions">
-          <button type="button" class="copy-btn" data-copy="${escapeHtml(h.text || "")}">复制</button>
-          ${chips}
-        </div>
-      </article>`;
-    })
-    .join("");
-  bindHitActions(el);
-}
-
 function renderHits(el, hits) {
   if (!hits?.length) {
-    el.innerHTML = `<article class="hit"><div class="hit-badge">无</div><div><div class="meta">无命中</div></div></article>`;
+    el.innerHTML = `<article class="hit"><div class="hit-badge">∅</div><div><div class="meta">无命中</div></div></article>`;
     return;
   }
   el.innerHTML = hits
@@ -239,15 +151,14 @@ function renderHits(el, hits) {
         .map(
           (c) =>
             `<button type="button" class="chip item-jump" data-id="${escapeHtml(c.item_id)}">
-              <img src="${escapeHtml(c.icon)}" alt="" width="14" height="14" class="pixel" style="display:inline;vertical-align:-2px;margin-right:4px" />
+              <img src="${escapeHtml(c.icon)}" alt="" width="14" height="14" style="image-rendering:pixelated;vertical-align:-2px;margin-right:4px" />
               ${escapeHtml(c.item_id.split(":")[1] || c.item_id)}
             </button>`
         )
         .join("");
-      const badge = SOURCE_LABEL[h.source] || "源";
       return `
       <article class="hit">
-        <div class="hit-badge">${escapeHtml(badge)}</div>
+        <div class="hit-badge">${SOURCE_ICON[h.source] || "📄"}</div>
         <div>
           <h3>${escapeHtml(h.title || "")}</h3>
           <div class="meta">${escapeHtml(h.source)} / ${escapeHtml(h.kind)} · ${escapeHtml(h.doc_id)}</div>
@@ -260,7 +171,22 @@ function renderHits(el, hits) {
       </article>`;
     })
     .join("");
-  bindHitActions(el);
+  el.querySelectorAll(".copy-btn").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy || "");
+        btn.textContent = "已复制";
+        setTimeout(() => (btn.textContent = "复制正文"), 1000);
+      } catch (_) {}
+    };
+  });
+  el.querySelectorAll(".item-jump").forEach((btn) => {
+    btn.onclick = () => {
+      switchTab("items");
+      document.getElementById("item-q").value = btn.dataset.id;
+      document.getElementById("btn-items").click();
+    };
+  });
 }
 
 function renderItems(el, items) {
@@ -289,24 +215,30 @@ function renderItems(el, items) {
 }
 
 async function refreshStats() {
-  const el = document.getElementById("status-line");
+  const el = document.getElementById("stats");
   const built = document.getElementById("built");
   try {
     const h = await fetchJSON("/api/health");
     updateAskLlmHint(h);
     if (!h.db_exists) {
-      el.textContent = "知识库未构建";
-      el.className = "status-line warn";
+      el.innerHTML = `<span class="pill">知识库未构建</span>`;
       return;
     }
     const s = h.stats;
-    const llm = h.llm ? `${h.llm.provider}/${h.llm.model}` : "—";
-    el.textContent = `就绪 · ${s.total_docs} 文档 · ${llm}`;
-    el.className = "status-line ok";
+    const llm = h.llm
+      ? `<span class="pill">AI <strong>${escapeHtml(h.llm.provider)}/${escapeHtml(h.llm.model)}</strong></span>`
+      : "";
+    el.innerHTML = `
+      <span class="pill">文档 <strong>${s.total_docs}</strong></span>
+      <span class="pill">物品 <strong>${s.items}</strong></span>
+      <span class="pill">任务 <strong>${s.by_source?.ftbquests || 0}</strong></span>
+      <span class="pill">配方 <strong>${s.by_source?.recipe || 0}</strong></span>
+      ${llm}
+      ${h.icons_ready ? '<span class="pill">贴图 <strong>已启用</strong></span>' : '<span class="pill">贴图未配置 PACKLORE_PACK_ROOT</span>'}
+    `;
     built.textContent = s.meta?.built_at ? `索引 ${s.meta.built_at}` : "";
   } catch (e) {
-    el.textContent = e.message || String(e);
-    el.className = "status-line warn";
+    el.innerHTML = `<span class="pill">${escapeHtml(e.message || e)}</span>`;
   }
 }
 
@@ -317,19 +249,18 @@ async function loadQuests() {
   try {
     const data = await fetchJSON("/api/quests/overview");
     el.innerHTML = (data.groups || [])
-      .map((g, i) => {
-        const mark = String(i + 1).padStart(2, "0").slice(-2);
-        return `
+      .map(
+        (g) => `
       <button type="button" class="quest-card" data-q="${escapeHtml(g.group)}">
-        <div class="mark">${mark}</div>
+        <div class="ico">${g.icon || "📌"}</div>
         <strong>${escapeHtml(g.group)}</strong>
-        <span>${g.count} 个章节 · 点击检索</span>
-      </button>`;
-      })
+        <span>${g.count} 个章节 · 点击检索该分组</span>
+      </button>`
+      )
       .join("");
     el.querySelectorAll(".quest-card").forEach((btn) => {
       btn.onclick = () => {
-        switchTab("search");
+        switchTab("browse");
         document.getElementById("search-q").value = btn.dataset.q;
         document.getElementById("btn-search").click();
       };
@@ -340,25 +271,43 @@ async function loadQuests() {
   }
 }
 
-function bootChips() {
+function bootHome() {
   const chips = document.getElementById("example-chips");
   chips.innerHTML = EXAMPLES.map((x) => `<button type="button" class="chip" data-ex="${x}">${x}</button>`).join("");
   chips.querySelectorAll(".chip").forEach((b) => {
     b.onclick = () => {
-      document.getElementById("question").value = `${b.dataset.ex}相关内容有哪些？`;
-      document.getElementById("btn-ask").click();
+      switchTab("browse");
+      document.getElementById("search-q").value = b.dataset.ex;
+      document.getElementById("btn-search").click();
     };
+  });
+  const grid = document.getElementById("entry-grid");
+  grid.innerHTML = ENTRIES.map(
+    (e) => `
+    <button type="button" class="entry-card" data-tab="${e.tab}">
+      <div class="ico">${e.ico}</div>
+      <strong>${e.title}</strong>
+      <span>${e.desc}</span>
+    </button>`
+  ).join("");
+  grid.querySelectorAll(".entry-card").forEach((b) => {
+    b.onclick = () => switchTab(b.dataset.tab);
   });
 }
 
-document.querySelectorAll(".nav-btn").forEach((btn) => {
+document.querySelectorAll(".tab").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
-document.querySelectorAll("[data-atlas]").forEach((btn) => {
-  btn.addEventListener("click", () => setAtlas(btn.dataset.atlas));
-});
-document.querySelectorAll("[data-more]").forEach((btn) => {
-  btn.addEventListener("click", () => setMore(btn.dataset.more));
+
+document.getElementById("home-go").onclick = () => {
+  const q = document.getElementById("home-q").value.trim();
+  if (!q) return;
+  switchTab("browse");
+  document.getElementById("search-q").value = q;
+  document.getElementById("btn-search").click();
+};
+document.getElementById("home-q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("home-go").click();
 });
 
 document.getElementById("btn-ask").addEventListener("click", async () => {
@@ -367,9 +316,8 @@ document.getElementById("btn-ask").addEventListener("click", async () => {
   const btn = document.getElementById("btn-ask");
   const answer = document.getElementById("answer");
   btn.disabled = true;
-  answer.classList.remove("empty", "reveal");
-  answer.innerHTML = `<p class="muted loading">检索并生成中…</p>`;
-  document.getElementById("ask-hits").innerHTML = `<p class="cite-empty loading">收集引用…</p>`;
+  answer.classList.remove("empty");
+  answer.innerHTML = `<p class="muted">检索并生成中…</p>`;
   try {
     const data = await fetchJSON("/api/ask", {
       method: "POST",
@@ -378,15 +326,13 @@ document.getElementById("btn-ask").addEventListener("click", async () => {
     });
     const meta =
       data.provider || data.model
-        ? `<p class="hint">模型：${escapeHtml(data.provider || "")} / ${escapeHtml(data.model || "")}</p>`
+        ? `<p class="muted">模型：${escapeHtml(data.provider || "")} / ${escapeHtml(data.model || "")}</p>`
         : "";
-    answer.classList.add("reveal");
     answer.innerHTML = meta + renderMarkdownLite(data.answer || "");
     renderItems(document.getElementById("ask-items"), data.items || []);
-    renderCiteRail(document.getElementById("ask-hits"), data.hits || []);
+    renderHits(document.getElementById("ask-hits"), data.hits || []);
   } catch (e) {
     answer.innerHTML = `<p>${escapeHtml(e.message || e)}</p>`;
-    document.getElementById("ask-hits").innerHTML = `<p class="cite-empty">本次无引用</p>`;
   } finally {
     btn.disabled = false;
   }
@@ -475,7 +421,7 @@ document.getElementById("btn-crash").addEventListener("click", async () => {
   const btn = document.getElementById("btn-crash");
   btn.disabled = true;
   out.classList.remove("empty");
-  out.innerHTML = `<p class="muted loading">分析中…</p>`;
+  out.innerHTML = `<p class="muted">分析中…</p>`;
   try {
     const data = await fetchJSON("/api/crash/analyze", {
       method: "POST",
@@ -483,7 +429,6 @@ document.getElementById("btn-crash").addEventListener("click", async () => {
       body: JSON.stringify({ text }),
     });
     const a = data.analysis || {};
-    out.classList.add("reveal");
     out.innerHTML = `
       <h3>崩溃摘要</h3>
       <p><strong>描述</strong>：${escapeHtml(a.description || "（无）")}</p>
@@ -499,6 +444,5 @@ document.getElementById("btn-crash").addEventListener("click", async () => {
   }
 });
 
-bootChips();
+bootHome();
 refreshStats();
-renderCiteRail(document.getElementById("ask-hits"), []);
