@@ -648,7 +648,138 @@ def _try_isometric(item_id: str) -> tuple[bytes, str] | None:
     return png, "image/png"
 
 
-def _resolve_uncached(item_id: str) -> tuple[bytes, str] | None:
+_VARIANT_SUFFIXES = (
+    "_attic_roof",
+    "_upper_lower_roof",
+    "_upper_steep_roof",
+    "_lower_roof",
+    "_steep_roof",
+    "_top_roof",
+    "_roof",
+    "_strewn_rocky_path",
+    "_basket_weave_path",
+    "_windmill_weave_path",
+    "_crystal_floor_path",
+    "_flagstone_path",
+    "_running_bond_path",
+    "_honeycomb_path",
+    "_clover_path",
+    "_diamond_path",
+    "_dumble_path",
+    "_square_path",
+    "_path",
+    "_four_pane_window",
+    "_four_window",
+    "_pane_window",
+    "_window",
+    "_weather_vane",
+    "_fence_gate",
+    "_wall_gate",
+    "_bridge",
+)
+
+
+def _fallback_item_ids(item_id: str) -> list[str]:
+    """Parent / material ids for Macaw-style variants (attic roof → planks, etc.)."""
+    if ":" not in item_id:
+        return []
+    ns, path = item_id.split(":", 1)
+    base = path.replace("\\", "/").split("/")[-1]
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(iid: str) -> None:
+        if not iid or iid == item_id or iid in seen:
+            return
+        seen.add(iid)
+        out.append(iid)
+
+    for suf in _VARIANT_SUFFIXES:
+        if base.endswith(suf):
+            stem = base[: -len(suf)].rstrip("_")
+            if stem:
+                add(f"minecraft:{stem}")
+                add(f"{ns}:{stem}")
+                # bricks_attic_roof → bricks; acacia_planks_… already covered
+                if stem.endswith("_planks"):
+                    add(f"minecraft:{stem}")
+                if stem == "bricks":
+                    add("minecraft:bricks")
+                if stem.endswith("_plank"):
+                    add(f"minecraft:{stem}s")
+            break
+    return out
+
+
+def _model_start_rls(item_id: str) -> list[str]:
+    if ":" not in item_id:
+        return []
+    ns, path = item_id.split(":", 1)
+    path = path.replace(".", "/")
+    base = path.split("/")[-1]
+    starts: list[str] = []
+    item_rel = f"assets/{ns}/models/item/{path}.json"
+    item_rel_base = f"assets/{ns}/models/item/{base}.json"
+    if _has_asset(item_rel):
+        starts.append(f"{ns}:item/{path}")
+    elif _has_asset(item_rel_base):
+        starts.append(f"{ns}:item/{base}")
+    bs_rel = f"assets/{ns}/blockstates/{path}.json"
+    bs_rel_base = f"assets/{ns}/blockstates/{base}.json"
+    if _has_asset(bs_rel) or _has_asset(bs_rel_base):
+        bs = _load_blockstate(ns, path) or _load_blockstate(ns, base)
+        if bs:
+            model_rl = _first_blockstate_model(bs)
+            if model_rl:
+                starts.append(model_rl)
+    block_rel = f"assets/{ns}/models/block/{path}.json"
+    block_rel_base = f"assets/{ns}/models/block/{base}.json"
+    if _has_asset(block_rel):
+        starts.append(f"{ns}:block/{path}")
+    elif _has_asset(block_rel_base):
+        starts.append(f"{ns}:block/{base}")
+    return starts
+
+
+def _try_flat_from_model(item_id: str) -> tuple[bytes, str] | None:
+    """Use item/block model textures (layer0 / particle / numbered) as 2D icon."""
+    if ":" not in item_id:
+        return None
+    ns, _path = item_id.split(":", 1)
+    textures: dict[str, str] = {}
+    for start in _model_start_rls(item_id):
+        tex, _parents, _elements = _walk_model(start, ns)
+        if not tex:
+            continue
+        textures = {**tex, **textures}
+        for key in ("layer0", "particle", "all", "side", "wool", "0", "1", "2", "texture"):
+            rl = _pick_tex(textures, key)
+            if not rl:
+                continue
+            rel = _texture_png_path(rl, ns)
+            if not rel:
+                continue
+            raw = _asset_bytes(rel)
+            if raw:
+                return raw, "image/png"
+    if not textures:
+        return None
+    for raw_rl in textures.values():
+        if not isinstance(raw_rl, str) or raw_rl.startswith("#"):
+            continue
+        val = _deref_tex(textures, raw_rl) or raw_rl
+        if not val or val.startswith("#"):
+            continue
+        rel = _texture_png_path(val, ns)
+        if not rel:
+            continue
+        raw = _asset_bytes(rel)
+        if raw:
+            return raw, "image/png"
+    return None
+
+
+def _resolve_direct(item_id: str) -> tuple[bytes, str] | None:
     idx = _jar_index()
     if not idx:
         return None
@@ -662,6 +793,20 @@ def _resolve_uncached(item_id: str) -> tuple[bytes, str] | None:
         data = _read_hit(hit)
         if data:
             return data
+    flat = _try_flat_from_model(item_id)
+    if flat:
+        return flat
+    return None
+
+
+def _resolve_uncached(item_id: str) -> tuple[bytes, str] | None:
+    direct = _resolve_direct(item_id)
+    if direct:
+        return direct
+    for fid in _fallback_item_ids(item_id):
+        hit = _resolve_direct(fid)
+        if hit:
+            return hit
     return None
 
 

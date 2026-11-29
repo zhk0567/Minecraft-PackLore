@@ -2,7 +2,99 @@
  * Minecraft PackLore · 本机数据 Wiki（离线，无 AI）
  * 数据：window.__PACKLORE_DATA__
  */
-import { ui } from "@heybox/hb-sdk";
+import { ui, viewport } from "@heybox/hb-sdk";
+
+const KIND_LABEL = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" };
+const TAB_LABEL = {
+  building_blocks: "建筑方块",
+  colored_blocks: "彩色方块",
+  natural: "天然方块",
+  functional: "功能方块",
+  redstone: "红石",
+  tools: "工具与实用",
+  combat: "战斗用品",
+  food: "食物与饮料",
+  ingredients: "原材料",
+  spawn_eggs: "刷怪蛋",
+  misc: "杂项",
+};
+const RECIPE_TYPE_LABEL = {
+  "minecraft:crafting_shaped": "有序合成",
+  "minecraft:crafting_shapeless": "无序合成",
+  "minecraft:smelting": "烧炼",
+  "minecraft:blasting": "高炉烧炼",
+  "minecraft:smoking": "烟熏",
+  "minecraft:campfire_cooking": "营火烹饪",
+  "minecraft:stonecutting": "切石",
+  "minecraft:smithing": "锻造",
+  "minecraft:smithing_transform": "锻造升级",
+  "minecraft:smithing_trim": "锻造纹饰",
+};
+
+function kindLabel(kind) {
+  return KIND_LABEL[kind] || kind || "";
+}
+function tabLabel(tab) {
+  return TAB_LABEL[tab] || tab || "";
+}
+function recipeTypeLabel(type) {
+  if (!type) return "配方";
+  return RECIPE_TYPE_LABEL[type] || String(type).split(":").pop()?.replaceAll("_", " ") || "配方";
+}
+function hasCjk(s) {
+  return /[\u4e00-\u9fff]/.test(String(s || ""));
+}
+
+async function applySafeAreaInsets() {
+  const root = document.documentElement;
+  const applyEnvFallback = () => {
+    // Keep CSS env() values when host API is unavailable (browser preview).
+    root.style.removeProperty("--safe-area-top");
+    root.style.removeProperty("--safe-area-right");
+    root.style.removeProperty("--safe-area-bottom");
+    root.style.removeProperty("--safe-area-left");
+  };
+  try {
+    const info = await viewport.getWindowInfo();
+    const insets = info?.safeAreaInsets || info?.safeArea || {};
+    let top = Math.max(
+      0,
+      Number(insets?.top ?? info?.statusBarHeight ?? info?.safeArea?.top ?? 0) || 0
+    );
+    // Some hosts report safeArea as a rect (top≈0) while statusBarHeight is usable.
+    if (top <= 0 && info?.statusBarHeight) {
+      top = Math.max(0, Number(info.statusBarHeight) || 0);
+    }
+    // iPhone WebView often omits env(safe-area-inset-*); keep header clear of the status bar.
+    if (top <= 0 && /iPhone|iPad|iPod/i.test(navigator.userAgent || "")) {
+      top = 47;
+    }
+    const left = Math.max(0, Number(insets?.left ?? info?.safeArea?.left ?? 0) || 0);
+    const right = Math.max(
+      0,
+      Number(insets?.right ?? 0) ||
+        (Number(info?.windowWidth || 0) - Number(info?.safeArea?.right ?? info?.windowWidth || 0)) ||
+        0
+    );
+    const bottom = Math.max(
+      0,
+      Number(insets?.bottom ?? 0) ||
+        (Number(info?.windowHeight || 0) - Number(info?.safeArea?.bottom ?? info?.windowHeight || 0)) ||
+        0
+    );
+    // Prefer host-measured insets when they report a real status-bar offset.
+    if (top > 0 || left > 0 || right > 0 || bottom > 0) {
+      root.style.setProperty("--safe-area-top", `${top}px`);
+      root.style.setProperty("--safe-area-right", `${right}px`);
+      root.style.setProperty("--safe-area-bottom", `${bottom}px`);
+      root.style.setProperty("--safe-area-left", `${left}px`);
+      return;
+    }
+    applyEnvFallback();
+  } catch {
+    applyEnvFallback();
+  }
+}
 
 function dataRoot() {
   const d = window.__PACKLORE_DATA__;
@@ -16,6 +108,7 @@ function $(sel) {
   return document.querySelector(sel);
 }
 function initNavLabels() {
+  // 运行时注入中文，避免构建链路编码导致导航乱码
   const labels = {
     "#btn-back": "返回",
     "#btn-home": "首页",
@@ -25,6 +118,10 @@ function initNavLabels() {
     const el = $(sel);
     if (el) el.textContent = text;
   }
+  const crumb = $("#crumb");
+  if (crumb && !crumb.getAttribute("aria-label")) crumb.setAttribute("aria-label", "面包屑");
+  const foot = document.querySelector("footer.foot");
+  if (foot) foot.textContent = "Minecraft PackLore · 本机数据百科 · 离线";
 }
 function setTitle(t) {
   $("#page-title").textContent = t;
@@ -50,13 +147,32 @@ function prettyId(id) {
   return name.replace(/_/g, " ");
 }
 function displayTitle(e, kind) {
-  const t = String(e?.title || "").trim();
   const k = kind || e?.kind;
-  if (!t) return prettyId(e?.id);
-  if (k === "lore" || k === "structure" || k === "mob") return t;
-  if (/找到|抵达|也许|群系|需要|可以|击败|获得|按下/.test(t)) return prettyId(e?.id);
-  if (/[\u4e00-\u9fff]/.test(t) && t.length > 12) return prettyId(e?.id);
-  return t;
+  const candidates = [];
+  const push = (v) => {
+    const s = String(v || "").trim();
+    if (s) candidates.push(s);
+  };
+  push(e?.title);
+  push(e?.display_name);
+  if (Array.isArray(e?.aliases)) e.aliases.forEach(push);
+  // 物品：优先短中文名；过滤任务句
+  if (k === "item") {
+    const good = candidates.filter((t) => {
+      if (/找到|抵达|也许|群系|需要|可以|击败|获得|按下/.test(t)) return false;
+      if (hasCjk(t) && t.length > 12) return false;
+      return true;
+    });
+    const zh = good.find(hasCjk);
+    if (zh) return zh;
+    if (good[0]) return good[0];
+    return prettyId(e?.id);
+  }
+  if (k === "lore" || k === "structure" || k === "mob") {
+    const zh = candidates.find(hasCjk);
+    return zh || candidates[0] || prettyId(e?.id);
+  }
+  return candidates[0] || prettyId(e?.id);
 }
 function escapeAttr(s) {
   return escapeHtml(s).replaceAll('"', "&quot;");
@@ -101,6 +217,11 @@ function crumb(parts) {
     .join('<span class="sep">/</span>');
 }
 
+function hasRealIcon(id) {
+  const icons = dataRoot().icons || {};
+  return Boolean(id && icons[id]);
+}
+
 function iconFor(id) {
   const icons = dataRoot().icons || {};
   if (icons[id]) return `<img class="pix" src="${icons[id]}" alt="" width="40" height="40" />`;
@@ -119,9 +240,34 @@ function entryIconId(entry, fallbackId = "") {
   return fallbackId || entry.id || "";
 }
 
+function entryHasListIcon(entry, fallbackId = "") {
+  const id = entryIconId(entry, fallbackId);
+  return hasRealIcon(id);
+}
+
 function iconForEntry(entry, fallbackId = "") {
   const id = entryIconId(entry, fallbackId);
   return iconFor(id);
+}
+
+/** Browse / home / search：无真实图标的 item/mob/structure 不展示占位符。 */
+function filterListEntries(list, kind) {
+  if (!Array.isArray(list)) return [];
+  if (kind === "lore") return list;
+  return list.filter((e) => {
+    const full = (dataRoot().entries || {})[e.id] || e;
+    return entryHasListIcon(full, e.id);
+  });
+}
+
+function filterBrowseGroups(groups, kind) {
+  if (!Array.isArray(groups)) return [];
+  return groups
+    .map((g) => {
+      const entries = filterListEntries(g.entries || [], kind);
+      return { ...g, entries };
+    })
+    .filter((g) => (g.entries || []).length > 0);
 }
 
 function firstIconIdForKind(kind, preferredIds = []) {
@@ -178,7 +324,7 @@ function recipeBlock(r, nameOf) {
       return linkEntry(id, nameOf(id), "item");
     })
     .join("、");
-  return `<div class="recipe-card"><div class="meta">类型 ${escapeHtml(r.type || "")}</div>
+  return `<div class="recipe-card"><div class="meta">类型 ${escapeHtml(recipeTypeLabel(r.type))}</div>
     <div>产出：${results || "—"}</div>
     <div>材料：${ings || "—"}</div></div>`;
 }
@@ -194,12 +340,12 @@ function renderHome(view) {
   const meta = dataRoot().meta?.stats || {};
   view.innerHTML = `
     <section class="hero">
-      <h2>欢迎来到 PackLore Wiki</h2>
-      <p>本机数据百科。内容来自整合包本地导出，不是官方 Wiki 镜像。</p>
+      <h2>PackLore Wiki</h2>
+      <p>本机数据百科 · 整合包本地导出，非官方镜像</p>
       <p class="meta-line">${meta.items || 0} 物品 · ${meta.mobs || 0} 生物 · ${meta.structures || 0} 结构 · ${meta.lore || 0} 说明</p>
     </section>
     <div class="search-box">
-      <input id="q" placeholder="搜索 PackLore Wiki" />
+      <input id="q" placeholder="全站搜索 PackLore Wiki" />
       <button type="button" id="go-search">搜索</button>
     </div>
     <div class="section-h">常用页面</div>
@@ -300,56 +446,86 @@ function renderGroupedBrowse(view, kind, groups, title) {
 }
 
 function renderBrowse(view, kind, params = {}) {
-  const labels = { item: "物品", mob: "生物", structure: "结构建筑", lore: "机制说明" };
   const browse = dataRoot().browse || {};
   const scope = params.scope || "";
   if (kind === "item") {
-    const groups =
+    const rawGroups =
       scope === "blocks"
         ? browse.block_groups || browse.item_groups
         : browse.item_groups;
+    const groups = filterBrowseGroups(rawGroups, kind);
     if (groups?.length) {
       renderGroupedBrowse(view, kind, groups, scope === "blocks" ? "方块" : "物品");
       return;
     }
   }
-  setTitle(labels[kind] || kind);
-  crumb([{ label: "首页", href: "#/" }, { label: labels[kind] || kind }]);
+  const label = kindLabel(kind) || kind;
+  setTitle(label);
+  crumb([{ label: "首页", href: "#/" }, { label }]);
   const key = kind === "item" ? "items" : kind === "mob" ? "mobs" : kind === "structure" ? "structures" : "lore";
-  const list = browse[key] || [];
-  view.innerHTML = `<div class="list" id="list"></div>`;
-  const el = $("#list");
-  for (const e of list.slice(0, 400)) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "row";
-    const title = displayTitle(e, kind);
-    const entry = (dataRoot().entries || {})[e.id];
-    btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" || kind === "structure" ? iconForEntry(entry, e.id) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
-      <div><div>${escapeHtml(title)}</div><div class="meta">${escapeHtml(e.group || e.id)}</div></div>`;
-    btn.onclick = () => {
-      pushHistory(location.hash);
-      navigate(`#/e/${encodeURIComponent(kind)}/${encodeURIComponent(e.id)}`);
-    };
-    el.appendChild(btn);
+  const list = filterListEntries(browse[key] || [], kind);
+  if (!list.length) {
+    view.innerHTML = `<p class="muted">暂无${escapeHtml(label)}条目</p>`;
+    return;
   }
+  view.innerHTML = `<div class="list" id="list"></div><div id="list-more-wrap"></div>`;
+  const el = $("#list");
+  const moreWrap = $("#list-more-wrap");
+  const CHUNK = 200;
+  let rendered = 0;
+  const drawMore = () => {
+    const end = Math.min(rendered + CHUNK, list.length);
+    for (const e of list.slice(rendered, end)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "row";
+      const title = displayTitle(e, kind);
+      const entry = (dataRoot().entries || {})[e.id];
+      const meta = tabLabel(e.tab) || tabLabel(e.group) || e.group || kindLabel(kind) || e.id;
+      btn.innerHTML = `<div class="badge-wrap">${kind === "item" || kind === "mob" || kind === "structure" ? iconForEntry(entry, e.id) : `<div class="badge">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
+        <div><div>${escapeHtml(title)}</div><div class="meta">${escapeHtml(meta)}</div></div>`;
+      btn.onclick = () => {
+        pushHistory(location.hash);
+        navigate(`#/e/${encodeURIComponent(kind)}/${encodeURIComponent(e.id)}`);
+      };
+      el.appendChild(btn);
+    }
+    rendered = end;
+    if (rendered >= list.length) {
+      moreWrap.innerHTML = "";
+      return;
+    }
+    moreWrap.innerHTML = `<button type="button" class="mw-tab-more" id="list-more-btn">加载更多（${rendered}/${list.length}）</button>`;
+    const btn = $("#list-more-btn");
+    if (btn) btn.onclick = drawMore;
+  };
+  drawMore();
 }
 
 function renderSearch(view, q) {
   setTitle(`搜索：${q}`);
   crumb([{ label: "首页", href: "#/" }, { label: `搜索「${q}」` }]);
   const needle = q.trim().toLowerCase();
+  const exactId = needle.includes(":");
   const hits = (dataRoot().search?.entries || [])
     .map((e) => {
       const hay = `${e.title} ${e.keywords || ""} ${e.id}`.toLowerCase();
       let score = 0;
       if ((e.title || "").toLowerCase().includes(needle)) score += 5;
+      if ((e.id || "").toLowerCase() === needle) score += 20;
       for (const part of needle.split(/\s+/)) {
         if (part && hay.includes(part)) score += 1;
       }
       return { e, score };
     })
-    .filter((x) => x.score > 0)
+    .filter((x) => {
+      if (x.score <= 0) return false;
+      // 精确 id 搜索仍可命中（含无图标条目）；普通搜索隐藏无图标 item/mob/structure
+      if (exactId && (x.e.id || "").toLowerCase() === needle) return true;
+      if (x.e.kind === "lore") return true;
+      const full = (dataRoot().entries || {})[x.e.id] || x.e;
+      return entryHasListIcon(full, x.e.id);
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, 80);
 
@@ -363,9 +539,9 @@ function renderSearch(view, q) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "row";
-    const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "说明" }[e.kind] || e.kind;
-    btn.innerHTML = `<div class="badge">${escapeHtml(kindLabel.slice(0, 2))}</div>
-      <div><div>${escapeHtml(displayTitle(e))}</div><div class="meta">${escapeHtml(kindLabel)}</div></div>`;
+    const kLabel = kindLabel(e.kind);
+    btn.innerHTML = `<div class="badge">${escapeHtml(kLabel.slice(0, 2))}</div>
+      <div><div>${escapeHtml(displayTitle(e))}</div><div class="meta">${escapeHtml(kLabel)}</div></div>`;
     btn.onclick = () => {
       pushHistory(location.hash);
       navigate(`#/e/${encodeURIComponent(e.kind)}/${encodeURIComponent(e.id)}`);
@@ -387,19 +563,20 @@ function renderEntry(view, kind, id) {
   setTitle(title || id);
   crumb([
     { label: "首页", href: "#/" },
-    { label: { item: "物品", mob: "生物", structure: "结构", lore: "说明" }[kind] || kind, href: `#/browse/${kind}` },
+    { label: kindLabel(kind) || kind, href: `#/browse/${kind}` },
     { label: title || id },
   ]);
 
   const iconId = e.spawn_egg || (kind === "item" ? e.id : null);
-  const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" }[kind] || kind;
+  const kLabel = kindLabel(kind);
   let body = `
     <div class="entry-layout">
     <div class="infobox">
       <div class="ibox-title">${escapeHtml(title || id)}</div>
       <div class="ibox-icon">${iconId ? iconFor(iconId) : `<div class="item-glyph">${escapeHtml((title || "?").slice(0, 1))}</div>`}</div>
       <table><tbody>
-        <tr><th>类型</th><td>${escapeHtml(kindLabel)}</td></tr>
+        <tr><th>类型</th><td>${escapeHtml(kLabel)}</td></tr>
+        ${e.tab ? `<tr><th>分类</th><td>${escapeHtml(tabLabel(e.tab))}</td></tr>` : ""}
         ${e.durability != null ? `<tr><th>耐久</th><td>${escapeHtml(String(e.durability))}</td></tr>` : ""}
       </tbody></table>
     </div>
@@ -513,10 +690,12 @@ async function render() {
     dataRoot();
     const { parts, params } = parseRoute();
     if (!parts.length) {
+      document.body.classList.add("route-home");
       renderHome(view);
-      mountGlobalSearch(view);
+      // Home already has the global search entry — avoid a second bar that forces scroll.
       return;
     }
+    document.body.classList.remove("route-home");
     const [a, b, c] = parts;
     if (a === "browse" && b) {
       renderBrowse(view, decodeURIComponent(b), params);
@@ -533,9 +712,10 @@ async function render() {
       mountGlobalSearch(view);
       return;
     }
+    document.body.classList.add("route-home");
     renderHome(view);
-    mountGlobalSearch(view);
   } catch (err) {
+    document.body.classList.remove("route-home");
     view.innerHTML = `<p class="error">${escapeHtml(err.message || String(err))}</p>
       <p class="muted">请运行：python ingest/export_heybox.py</p>`;
   }
@@ -558,5 +738,10 @@ window.addEventListener("hashchange", () => {
   render().catch(console.error);
 });
 
-render().catch(console.error);
 initNavLabels();
+applySafeAreaInsets().catch(() => {});
+viewport.setNavigationBarStyle({ foregroundStyle: "light" }).catch(() => {});
+window.addEventListener("resize", () => {
+  applySafeAreaInsets().catch(() => {});
+});
+render().catch(console.error);

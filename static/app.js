@@ -1,5 +1,41 @@
 const SOURCE_ICON = {
-  ftbquests: "任", kubejs: "KJ", lang: "语", config: "配", recipe: "方", tag: "标", crash: "崩", mod_ondemand: "模",
+  ftbquests: "任", kubejs: "脚", lang: "语", config: "配", recipe: "方", tag: "标", crash: "崩", mod_ondemand: "模",
+};
+const SOURCE_LABEL = {
+  ftbquests: "任务",
+  kubejs: "KubeJS",
+  lang: "语言",
+  config: "配置",
+  recipe: "配方",
+  tag: "标签",
+  crash: "日志",
+  mod_ondemand: "模组",
+};
+const KIND_LABEL = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" };
+const TAB_LABEL = {
+  building_blocks: "建筑方块",
+  colored_blocks: "彩色方块",
+  natural: "天然方块",
+  functional: "功能方块",
+  redstone: "红石",
+  tools: "工具与实用",
+  combat: "战斗用品",
+  food: "食物与饮料",
+  ingredients: "原材料",
+  spawn_eggs: "刷怪蛋",
+  misc: "杂项",
+};
+const RECIPE_TYPE_LABEL = {
+  "minecraft:crafting_shaped": "有序合成",
+  "minecraft:crafting_shapeless": "无序合成",
+  "minecraft:smelting": "烧炼",
+  "minecraft:blasting": "高炉烧炼",
+  "minecraft:smoking": "烟熏",
+  "minecraft:campfire_cooking": "营火烹饪",
+  "minecraft:stonecutting": "切石",
+  "minecraft:smithing": "锻造",
+  "minecraft:smithing_transform": "锻造升级",
+  "minecraft:smithing_trim": "锻造纹饰",
 };
 const EXAMPLES = ["鞘翅", "下界要塞", "机制修改", "蜜蜂世界", "BOSS"];
 const BROWSE_PAGE = 48;
@@ -21,6 +57,19 @@ async function fetchJSON(url, opts) {
 }
 function escapeHtml(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+function kindLabel(kind) {
+  return KIND_LABEL[kind] || kind || "";
+}
+function sourceLabel(source) {
+  return SOURCE_LABEL[source] || source || "";
+}
+function tabLabel(tab) {
+  return TAB_LABEL[tab] || tab || "";
+}
+function recipeTypeLabel(type) {
+  if (!type) return "配方";
+  return RECIPE_TYPE_LABEL[type] || String(type).split(":").pop()?.replaceAll("_", " ") || "配方";
 }
 function renderMarkdownLite(text) {
   const lines = String(text || "").split(/\n/);
@@ -142,7 +191,7 @@ function renderHits(el, hits) {
       <div class="hit-badge">${SOURCE_ICON[h.source] || "源"}</div>
       <div>
         <h3>${escapeHtml(h.title || "")}</h3>
-        <div class="meta">${escapeHtml(h.source)} / ${escapeHtml(h.kind)}</div>
+        <div class="meta">${escapeHtml(sourceLabel(h.source))} / ${escapeHtml(kindLabel(h.kind) || h.kind || "")}</div>
         <div class="body">${escapeHtml(h.text || "")}</div>
       </div>
     </article>`).join("");
@@ -162,7 +211,7 @@ function renderItems(el, items) {
 function recipeHtml(r) {
   const outs = (r.results || []).map((x) => `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(x.item)}">${escapeHtml(x.item.split(":")[1] || x.item)} ×${x.count || 1}</button>`).join(" ");
   const ings = (r.ingredients || []).slice(0, 12).map((id) => String(id).startsWith("#") ? escapeHtml(id) : `<button type="button" class="chip wiki-jump" data-id="${escapeHtml(id)}">${escapeHtml(id.split(":")[1] || id)}</button>`).join(" ");
-  return `<article class="entry-card"><h3>${escapeHtml(r.type || "配方")}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
+  return `<article class="entry-card"><h3>${escapeHtml(recipeTypeLabel(r.type))}</h3><p>产出：${outs || "—"}</p><p>材料：${ings || "—"}</p></article>`;
 }
 function infoboxRows(rows) {
   return rows
@@ -318,16 +367,17 @@ async function openWikiEntry(id) {
   try {
     const e = await fetchJSON(`/api/wiki/entry?id=${encodeURIComponent(id)}`);
     const icon = e.icon || (e.spawn_egg ? `/api/icon?id=${encodeURIComponent(e.spawn_egg)}` : "");
-    const kindLabel = { item: "物品", mob: "生物", structure: "结构", lore: "机制说明" }[e.kind] || e.kind;
+    const kLabel = kindLabel(e.kind);
     let ibox = `<div class="infobox"><div class="ibox-title">${escapeHtml(e.title)}</div>
       ${icon ? `<div class="ibox-icon"><img src="${escapeHtml(icon)}" alt="" /></div>` : ""}
       <table><tbody>${infoboxRows([
-        ["类型", escapeHtml(kindLabel)],
+        ["类型", escapeHtml(kLabel)],
         ["耐久", e.kind === "item" ? (e.durability != null ? String(e.durability) : "知识库未收录") : ""],
         ["生成蛋", e.spawn_egg ? `<button type="button" class="wiki-jump" data-id="${escapeHtml(e.spawn_egg)}">${escapeHtml(e.spawn_egg)}</button>` : ""],
+        ["分类", e.tab ? escapeHtml(tabLabel(e.tab)) : ""],
       ])}</tbody></table></div>`;
 
-    let main = `<div class="mw-back"><button type="button" id="wiki-back">← 返回</button></div>${entryLeadSummary(e, kindLabel)}${renderMetricPanel(e)}`;
+    let main = `<div class="mw-back"><button type="button" id="wiki-back">← 返回</button></div>${entryLeadSummary(e, kLabel)}${renderMetricPanel(e)}`;
 
     if (e.kind === "item") {
       main += renderRecipeSection("获取 / 合成", e.crafted_by || [], e.crafted_by_total || 0, "crafted-by");
@@ -406,9 +456,10 @@ function resultRowHtml(h) {
   const icon = h.icon
     ? `<img class="pix lazy-icon" src="${LAZY_PLACEHOLDER}" data-src="${escapeHtml(h.icon)}" width="32" height="32" alt="" loading="lazy" decoding="async" />`
     : `<span></span>`;
+  const meta = [kindLabel(h.kind), h.tab ? tabLabel(h.tab) : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="mw-result" data-open="${escapeHtml(h.id)}">
         ${icon}
-        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(h.kind || "")}</div></div>
+        <div><h3>${escapeHtml(h.title)}</h3><div class="meta">${escapeHtml(meta)}</div></div>
       </button>`;
 }
 function bindResultClicks(el) {

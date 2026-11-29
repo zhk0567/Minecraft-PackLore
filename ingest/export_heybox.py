@@ -2,15 +2,23 @@
 """Export local-data wiki JSON for Heybox offline mini-program.
 
 Heybox CSP sets connect-src 'none'，数据必须内联：写入 src/data/。
+
+图标策略（browse / search / home）：
+- 尽量从 jar 贴图、模型 particle/layer0、父材料 id 解析真实图标；
+- 仍无法解析的条目：从用户可见列表剔除，但保留 wiki_entries 深链；
+- 剔除清单写入 data/wiki/missing_icons.json 与 docs/MISSING_ICONS.md。
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import json
+import os
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -20,47 +28,197 @@ from config import DATA_DIR, require_pack_root
 from ingest.langs import parse_langs
 from ingest.wiki_entities import build_wiki_entities, write_wiki_bundle
 
+MISSING_REASON = "no_resolvable_texture_or_parent_fallback"
+POLICY_NOTE = (
+    "无真实图标的物品/生物/结构会从首页分类预览、浏览列表与普通搜索结果中隐藏；"
+    "wiki_entries 仍保留完整词条，可通过 #/e/<kind>/<id> 深链打开。"
+    "若搜索关键词与条目 id 完全一致（忽略大小写），仍会显示该条以便按 id 直达。"
+)
 
-def _try_icon_b64(pack_root: Path, item_id: str) -> str | None:
+
+def _ensure_pack_root(pack_root: Path) -> None:
+    """Make app.icons see the pack even if config was imported earlier."""
+    os.environ["PACKLORE_PACK_ROOT"] = str(pack_root)
+    import config as cfg
+    from app import icons as icons_mod
+
+    cfg.PACK_ROOT = Path(str(pack_root))
+    icons_mod.clear_icon_cache()
+
+
+def _try_icon_b64(item_id: str) -> str | None:
     try:
         from app.icons import resolve_icon
-        import os
 
-        os.environ.setdefault("PACKLORE_PACK_ROOT", str(pack_root))
-        # resolve_icon uses config.PACK_ROOT — may already be set
         hit = resolve_icon(item_id)
         if not hit:
             return None
         raw, _mime = hit
+        if not raw or len(raw) < 32:
+            return None
+        # Skip 1x1 transparent placeholder PNG
+        if raw == (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+            b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        ):
+            return None
         return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
     except Exception:
         return None
 
 
+def _entry_icon_id(entry: dict[str, Any]) -> str:
+    kind = entry.get("kind")
+    if kind == "item":
+        return str(entry.get("id") or "")
+    if kind == "mob" and entry.get("spawn_egg"):
+        return str(entry["spawn_egg"])
+    refs = entry.get("image_refs") or []
+    if isinstance(refs, list):
+        for ref in refs:
+            if isinstance(ref, dict) and ref.get("kind") == "item_icon":
+                rid = ref.get("id")
+                if isinstance(rid, str) and ":" in rid:
+                    return rid
+    if kind == "mob" and entry.get("id"):
+        # last resort: entity id rarely has a texture; leave empty so it is recorded missing
+        return ""
+    return str(entry.get("id") or "")
+
+
+def _write_missing_docs(
+    missing: list[dict[str, Any]],
+    *,
+    resolved: int,
+    removed: int,
+    timestamp: str,
+) -> None:
+    wiki_dir = DATA_DIR / "wiki"
+    wiki_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "timestamp": timestamp,
+        "policy": POLICY_NOTE,
+        "counts": {
+            "resolved_icons": resolved,
+            "removed_from_lists": removed,
+            "recorded": len(missing),
+        },
+        "entries": missing,
+    }
+    (wiki_dir / "missing_icons.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    docs = ROOT / "docs"
+    docs.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# 缺失图标条目（已从列表隐藏）",
+        "",
+        f"- 生成时间：`{timestamp}`",
+        f"- 成功解析图标：`{resolved}`",
+        f"- 从浏览/搜索/首页列表移除：`{removed}`",
+        f"- 本文件记录条数：`{len(missing)}`",
+        "",
+        "## 策略",
+        "",
+        POLICY_NOTE,
+        "",
+        "## 条目",
+        "",
+        "| id | title | kind | reason |",
+        "|----|-------|------|--------|",
+    ]
+    for row in missing[:5000]:
+        title = str(row.get("title") or "").replace("|", "\\|")
+        lines.append(
+            f"| `{row.get('id')}` | {title} | {row.get('kind')} | {row.get('reason')} |"
+        )
+    if len(missing) > 5000:
+        lines.append("")
+        lines.append(f"> 另有 {len(missing) - 5000} 条，见 `data/wiki/missing_icons.json`。")
+    lines.append("")
+    (docs / "MISSING_ICONS.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def _filter_group_entries(
+    groups: list[dict[str, Any]] | None,
+    keep_ids: set[str],
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for g in groups or []:
+        entries = [e for e in (g.get("entries") or []) if e.get("id") in keep_ids]
+        if not entries:
+            continue
+        ng = dict(g)
+        ng["entries"] = entries
+        out.append(ng)
+    return out
+
+
 def export(pack_root: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_pack_root(pack_root)
+
     print("Parsing langs…")
     _, name_map = parse_langs(pack_root)
     print("Building wiki entities…")
     bundle = build_wiki_entities(pack_root, name_map)
     write_wiki_bundle(bundle, DATA_DIR / "wiki")
 
-    # copy core wiki files into heybox data
-    for name in ("wiki_meta.json", "wiki_search.json", "wiki_entries.json", "wiki_browse.json"):
-        src = DATA_DIR / "wiki" / name
-        if src.exists():
-            shutil.copy2(src, out_dir / name)
+    # Full entry map (kept even when icon missing — deep links)
+    by_id: dict[str, dict[str, Any]] = {}
+    for key in ("items", "mobs", "structures", "lore"):
+        for e in bundle[key]:
+            by_id[e["id"]] = e
 
-    # icons for home categories + browse/search rich coverage
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     icons: dict[str, str] = {}
-    def add_icon(item_id: str | None) -> None:
-        if not item_id or ":" not in item_id or item_id in icons:
-            return
-        b64 = _try_icon_b64(pack_root, item_id)
-        if b64:
-            icons[item_id] = b64
+    missing: list[dict[str, Any]] = []
+    keep_list_ids: set[str] = set()
 
-    # guaranteed category seeds
+    # Lore pages never need item icons in browse rows (letter badge OK)
+    for e in bundle["lore"]:
+        keep_list_ids.add(e["id"])
+
+    def resolve_for_entry(entry: dict[str, Any]) -> bool:
+        """Return True if entry may appear in user-facing lists."""
+        kind = entry.get("kind")
+        eid = entry["id"]
+        if kind == "lore":
+            return True
+        icon_id = _entry_icon_id(entry)
+        if icon_id and icon_id not in icons:
+            b64 = _try_icon_b64(icon_id)
+            if b64:
+                icons[icon_id] = b64
+        if icon_id and icon_id in icons:
+            keep_list_ids.add(eid)
+            return True
+        # item whose own id failed — already recorded via icon_id
+        missing.append(
+            {
+                "id": eid,
+                "title": entry.get("title") or eid,
+                "kind": kind,
+                "icon_id": icon_id or None,
+                "reason": MISSING_REASON,
+                "timestamp": timestamp,
+            }
+        )
+        return False
+
+    print("Resolving icons for all wiki entries…")
+    for e in bundle["items"]:
+        resolve_for_entry(e)
+    for e in bundle["mobs"]:
+        resolve_for_entry(e)
+    for e in bundle["structures"]:
+        resolve_for_entry(e)
+
+    # Category seed icons (home grid)
     for seed in (
         "minecraft:diamond",
         "minecraft:oak_planks",
@@ -71,44 +229,49 @@ def export(pack_root: Path, out_dir: Path) -> None:
         "minecraft:furnace",
         "minecraft:enchanting_table",
     ):
-        add_icon(seed)
+        if seed not in icons:
+            b64 = _try_icon_b64(seed)
+            if b64:
+                icons[seed] = b64
 
-    priority: list[tuple[int, str]] = []
-    for e in bundle["items"]:
-        score = 0
-        if e.get("lore"):
-            score += 4
-        if e.get("crafted_by"):
-            score += 3
-        if e.get("used_in"):
-            score += 2
-        if e.get("durability") is not None:
-            score += 2
-        if e["id"].startswith("minecraft:"):
-            score += 1
-        priority.append((score, e["id"]))
-    priority.sort(reverse=True)
-    for score, iid in priority[:4500]:
-        if score <= 0 and len(icons) > 1200:
-            break
-        add_icon(iid)
-        if len(icons) >= 2400:
-            break
+    # Rewrite browse / search with icon filter (entries JSON stays complete)
+    browse_src = DATA_DIR / "wiki" / "wiki_browse.json"
+    browse = json.loads(browse_src.read_text(encoding="utf-8"))
+    browse["items"] = [e for e in browse.get("items") or [] if e.get("id") in keep_list_ids]
+    browse["item_groups"] = _filter_group_entries(browse.get("item_groups"), keep_list_ids)
+    browse["block_groups"] = _filter_group_entries(browse.get("block_groups"), keep_list_ids)
+    browse["mobs"] = [e for e in browse.get("mobs") or [] if e.get("id") in keep_list_ids]
+    browse["structures"] = [
+        e for e in browse.get("structures") or [] if e.get("id") in keep_list_ids
+    ]
+    # lore unchanged
+    browse_src.write_text(json.dumps(browse, ensure_ascii=False), encoding="utf-8")
 
-    # include icon refs from mobs/structures/lore pages
-    for m in bundle["mobs"]:
-        add_icon(m.get("spawn_egg"))
-        for ref in m.get("image_refs") or []:
-            if isinstance(ref, dict) and ref.get("kind") == "item_icon":
-                add_icon(ref.get("id"))
-    for s in bundle["structures"]:
-        for ref in s.get("image_refs") or []:
-            if isinstance(ref, dict) and ref.get("kind") == "item_icon":
-                add_icon(ref.get("id"))
-    for l in bundle["lore"]:
-        for iid in l.get("items") or []:
-            if isinstance(iid, str):
-                add_icon(iid)
+    search_src = DATA_DIR / "wiki" / "wiki_search.json"
+    search = json.loads(search_src.read_text(encoding="utf-8"))
+    filtered_search = []
+    for e in search.get("entries") or []:
+        kind = e.get("kind")
+        eid = e.get("id")
+        if kind == "lore" or eid in keep_list_ids:
+            filtered_search.append(e)
+    search["entries"] = filtered_search
+    search_src.write_text(json.dumps(search, ensure_ascii=False), encoding="utf-8")
+
+    removed = len(missing)
+    _write_missing_docs(missing, resolved=len(icons), removed=removed, timestamp=timestamp)
+
+    # copy core wiki files into heybox data
+    for name in (
+        "wiki_meta.json",
+        "wiki_search.json",
+        "wiki_entries.json",
+        "wiki_browse.json",
+        "missing_icons.json",
+    ):
+        src = DATA_DIR / "wiki" / name
+        if src.exists():
+            shutil.copy2(src, out_dir / name)
 
     (out_dir / "wiki_icons.json").write_text(
         json.dumps(icons, ensure_ascii=False), encoding="utf-8"
@@ -119,9 +282,12 @@ def export(pack_root: Path, out_dir: Path) -> None:
         "mode": "local-data-wiki",
         "stats": bundle["stats"],
         "icons": len(icons),
+        "icons_missing_hidden": removed,
+        "icon_list_policy": "hide_unresolved_from_browse_search_home",
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     print("Export done:", meta)
+    print("Missing icons recorded:", removed)
     print("Output:", out_dir)
 
 

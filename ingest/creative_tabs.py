@@ -198,6 +198,23 @@ def pretty_item_path(item_id: str) -> str:
     return path.replace("_", " ").replace("/", " ").strip() or (item_id or "")
 
 
+def has_cjk(text: str) -> bool:
+    return any("\u4e00" <= c <= "\u9fff" for c in (text or ""))
+
+
+def prefer_lang_name(existing: str | None, incoming: str | None) -> str:
+    """合并语言名：已有中文且新值无中文时保留旧值；否则采用新值。"""
+    old = (existing or "").strip()
+    new = (incoming or "").strip()
+    if not old:
+        return new
+    if not new:
+        return old
+    if has_cjk(old) and not has_cjk(new):
+        return old
+    return new
+
+
 def prefer_display_title(
     item_id: str,
     *candidates: str | None,
@@ -210,6 +227,11 @@ def prefer_display_title(
     for c in candidates:
         if c:
             ordered.append(c)
+    # 有中文候选时，把中文放到更前，避免英文 path/en_us 抢先
+    zh_first = [x for x in ordered if has_cjk(x)]
+    if zh_first:
+        rest = [x for x in ordered if x not in zh_first]
+        ordered = zh_first + rest
     for raw in ordered:
         cleaned = clean_display_title(raw)
         if cleaned and not looks_like_bad_title(cleaned):

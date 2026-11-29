@@ -12,12 +12,14 @@ from ingest.creative_tabs import (
     classify_item,
     group_items,
     prefer_display_title,
+    prefer_lang_name,
     vanilla_name_map,
 )
 from ingest.quests import parse_quests
 from ingest.wiki_graph import (
     KNOWN_STRUCTURES,
     VANILLA_DURABILITY,
+    collect_structure_ids,
     collect_recipe_and_loot,
     invert_recipe_graph,
 )
@@ -95,6 +97,12 @@ def _pick_local_images(
     return out
 
 
+def _structure_title_from_id(structure_id: str) -> str:
+    tail = structure_id.split(":", 1)[-1]
+    last = tail.split("/")[-1]
+    return last.replace("_", " ").strip() or tail
+
+
 def build_wiki_entities(
     pack_root: Path,
     name_map: dict[str, str],
@@ -158,7 +166,10 @@ def build_wiki_entities(
     item_ids = {i for i in item_ids if isinstance(i, str) and ":" in i and not i.startswith("#")}
 
     van = vanilla_name_map(str(pack_root))
-    merged_names = {**van, **name_map}
+    # 原版 jar 常只有 en_us；assets zh_cn 必须盖过英文，避免「Elytra」盖掉「鞘翅」
+    merged_names = dict(name_map)
+    for iid, zh_name in van.items():
+        merged_names[iid] = prefer_lang_name(merged_names.get(iid), zh_name)
 
     items_out: list[dict[str, Any]] = []
     for iid in sorted(item_ids):
@@ -250,8 +261,15 @@ def build_wiki_entities(
         )
 
     mob_egg_by_entity = {m["id"]: m.get("spawn_egg") for m in mobs_out if m.get("spawn_egg")}
+    structure_ids = set(KNOWN_STRUCTURES.keys())
+    structure_ids.update(collect_structure_ids(pack_root))
+
     structures_out: list[dict[str, Any]] = []
-    for sid, meta in KNOWN_STRUCTURES.items():
+    for sid in sorted(structure_ids):
+        meta = KNOWN_STRUCTURES.get(sid) or {}
+        aliases = [x for x in (meta.get("names") or []) if isinstance(x, str) and x.strip()]
+        if not aliases:
+            aliases = [_structure_title_from_id(sid), sid]
         loot_resolved = []
         loot_items: list[str] = []
         for lid in meta.get("loot") or []:
@@ -269,7 +287,7 @@ def build_wiki_entities(
                 uniq_items.append(it)
         image_refs = _pick_local_images(
             local_images,
-            [sid, sid.split(":")[-1], *(meta.get("names") or [])],
+            [sid, sid.split(":")[-1], *aliases],
             cap=4,
         )
         for mob_id in (meta.get("mobs") or [])[:3]:
@@ -283,8 +301,8 @@ def build_wiki_entities(
             {
                 "id": sid,
                 "kind": "structure",
-                "title": meta["names"][0],
-                "aliases": meta["names"],
+                "title": aliases[0],
+                "aliases": aliases,
                 "notes": meta.get("notes") or "",
                 "mobs": meta.get("mobs") or [],
                 "loot_tables": loot_resolved,

@@ -27,6 +27,10 @@
   --shadow-soft: 0 1px 2px rgba(28, 36, 34, 0.05), 0 8px 24px rgba(28, 36, 34, 0.04);
   --font: "Noto Sans SC", "Manrope", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-display: "Manrope", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
 }
 
 * { box-sizing: border-box; }
@@ -67,7 +71,10 @@ body {
   display: flex;
   align-items: center;
   gap: 1rem;
-  padding: 0.8rem 1.25rem 0.95rem;
+  padding: 0.65rem 1.25rem 0.75rem;
+  padding-top: calc(0.65rem + var(--safe-area-top));
+  padding-left: calc(1.25rem + var(--safe-area-left));
+  padding-right: calc(1.25rem + var(--safe-area-right));
   flex-wrap: wrap;
 }
 .mw-logo {
@@ -309,6 +316,38 @@ body {
   margin: 0 0 0.75rem;
   max-width: 68ch;
   font-size: 0.95rem;
+}
+
+/* Compact wiki home first viewport */
+#wiki-home .mw-h1 {
+  margin: 0 0 0.28rem;
+  font-size: clamp(1.25rem, 2vw, 1.55rem);
+  padding-bottom: 0.22rem;
+}
+#wiki-home .mw-lead {
+  margin: 0 0 0.35rem;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+#wiki-home .mw-h2 {
+  margin: 0.55rem 0 0.35rem;
+  font-size: 1.02rem;
+  padding-bottom: 0.18rem;
+}
+#wiki-home .mw-catgrid {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 0.45rem;
+}
+#wiki-home .mw-cat {
+  gap: 0.28rem;
+  padding: 0.55rem 0.3rem 0.45rem;
+}
+#wiki-home .mw-cat img {
+  width: 36px;
+  height: 36px;
+}
+#wiki-home .mw-cat span {
+  font-size: 0.76rem;
 }
 
 .mw-catgrid {

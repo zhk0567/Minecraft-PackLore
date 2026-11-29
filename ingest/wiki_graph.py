@@ -158,6 +158,72 @@ def _iter_pack_jars(pack_root: Path) -> Iterator[Path]:
         yield from sorted(mods.glob("*.jar"))
 
 
+def _structure_id_from_path(path: str) -> str:
+    parts = path.replace("\\", "/").split("/")
+    try:
+        di = parts.index("data")
+        ns = parts[di + 1]
+        wi = parts.index("worldgen")
+        if parts[wi + 1] != "structure":
+            return ""
+        name = "/".join(parts[wi + 2 :])
+        if name.endswith(".json"):
+            name = name[:-5]
+        if not name:
+            return ""
+        return f"{ns}:{name}"
+    except Exception:
+        return ""
+
+
+def collect_structure_ids(pack_root: Path, max_structures: int = 20000) -> set[str]:
+    """Collect structure ids from local pack jars/datapacks/kubejs data."""
+    found: set[str] = set()
+
+    def add_from_norm(norm: str) -> None:
+        if len(found) >= max_structures:
+            return
+        if "/worldgen/structure/" not in norm:
+            return
+        sid = _structure_id_from_path(norm)
+        if sid:
+            found.add(sid)
+
+    for jar in _iter_pack_jars(pack_root):
+        if len(found) >= max_structures:
+            break
+        try:
+            zf = zipfile.ZipFile(jar, "r")
+        except Exception:
+            continue
+        with zf:
+            for name in zf.namelist():
+                if not name.endswith(".json") or not name.replace("\\", "/").startswith("data/"):
+                    continue
+                add_from_norm(name.replace("\\", "/"))
+                if len(found) >= max_structures:
+                    break
+
+    for extra in (pack_root / "kubejs" / "data", pack_root / "datapacks"):
+        if not extra.exists():
+            continue
+        for path in extra.rglob("*.json"):
+            if len(found) >= max_structures:
+                break
+            norm = path.as_posix()
+            if "/worldgen/structure/" not in norm:
+                continue
+            try:
+                rel = path.relative_to(extra).as_posix()
+            except Exception:
+                continue
+            add_from_norm("data/" + rel)
+        if len(found) >= max_structures:
+            break
+
+    return found
+
+
 def collect_recipe_and_loot(
     pack_root: Path,
     max_recipes: int = 25000,
